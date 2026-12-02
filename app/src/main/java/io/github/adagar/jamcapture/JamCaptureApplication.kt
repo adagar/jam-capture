@@ -1,0 +1,30 @@
+package io.github.adagar.jamcapture
+
+import android.app.Application
+import android.util.Log
+import io.github.adagar.jamcapture.data.SessionStore
+import io.github.adagar.jamcapture.recording.RecorderState
+import io.github.adagar.jamcapture.recording.RecorderStatus
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+class JamCaptureApplication : Application() {
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    override fun onCreate() {
+        super.onCreate()
+        // A new process means no recording is running in it, so any leftover
+        // in-progress file came from a recording that was cut off. Save it.
+        appScope.launch {
+            val recovered = runCatching { SessionStore.recoverInterrupted(this@JamCaptureApplication) }
+                .onFailure { Log.w("JamCapture", "Recovery failed", it) }
+                .getOrDefault(0)
+            if (recovered > 0 && RecorderState.status.value is RecorderStatus.Idle) {
+                val what = if (recovered == 1) "an interrupted recording" else "$recovered interrupted recordings"
+                RecorderState.set(RecorderStatus.Idle("Recovered $what. Find it under Sessions."))
+            }
+        }
+    }
+}

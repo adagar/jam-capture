@@ -29,6 +29,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import io.github.adagar.jamcapture.ui.RecordScreen
+import io.github.adagar.jamcapture.ui.SessionsScreen
 import io.github.adagar.jamcapture.ui.theme.JamCaptureTheme
 
 class MainActivity : ComponentActivity() {
@@ -43,22 +45,10 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Tab(val label: String, val icon: ImageVector, val comingSoon: String) {
-    Record(
-        "Record",
-        Icons.Filled.FiberManualRecord,
-        "Record your whole jam session here, with a level meter so you can place the phone well.",
-    ),
-    Sessions(
-        "Sessions",
-        Icons.Filled.ViewTimeline,
-        "Your recorded sessions will show up here, with suggested song slices you can adjust and save.",
-    ),
-    Songs(
-        "Songs",
-        Icons.Filled.LibraryMusic,
-        "Saved takes grouped by song, so you can compare how you play each one over time.",
-    ),
+private enum class Tab(val label: String, val icon: ImageVector) {
+    Record("Record", Icons.Filled.FiberManualRecord),
+    Sessions("Sessions", Icons.Filled.ViewTimeline),
+    Songs("Songs", Icons.Filled.LibraryMusic),
 }
 
 @Composable
@@ -80,12 +70,21 @@ fun JamCaptureApp() {
             }
         },
     ) { padding ->
-        PlaceholderScreen(tab, Modifier.padding(padding))
+        val screenModifier = Modifier.padding(padding)
+        when (tab) {
+            Tab.Record -> RecordScreen(screenModifier)
+            Tab.Sessions -> SessionsScreen(screenModifier)
+            Tab.Songs -> ComingSoonScreen(
+                title = "Songs",
+                description = "Saved takes grouped by song, so you can compare how you play each one over time.",
+                modifier = screenModifier,
+            )
+        }
     }
 }
 
 @Composable
-private fun PlaceholderScreen(tab: Tab, modifier: Modifier = Modifier) {
+private fun ComingSoonScreen(title: String, description: String, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -93,9 +92,9 @@ private fun PlaceholderScreen(tab: Tab, modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(tab.label, style = MaterialTheme.typography.headlineMedium)
+        Text(title, style = MaterialTheme.typography.headlineMedium)
         Text(
-            tab.comingSoon,
+            description,
             style = MaterialTheme.typography.bodyLarge,
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

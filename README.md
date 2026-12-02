@@ -13,7 +13,9 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it works and the roadma
 
 ## Status
 
-Milestone 1 of 5: the project skeleton and automatic APK builds. The app opens, but its screens are placeholders.
+Milestone 2 of 5: **recording works.** You can record a full session with the screen off, watch a level meter while you set up, and play sessions back. Slicing into songs comes in milestones 3 and 4.
+
+Recordings are stored in the app's own storage, about 58 MB per hour. They're deleted if you uninstall the app, but kept when you install a newer test build over it.
 
 ## Installing a test build
 

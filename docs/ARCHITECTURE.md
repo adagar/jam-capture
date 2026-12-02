@@ -22,7 +22,9 @@ One native Android app, with everything on the phone and no server.
 
 - Use the `UNPROCESSED` audio source when the phone supports it (otherwise `MIC`), so automatic gain control doesn't keep changing the volume. That matters for a loud band and for finding song edges.
 - A live level meter and a clipping warning help you find a good spot for the phone.
-- It's a foreground service, so it keeps recording with the screen off.
+- It's a foreground service (with a partial wake lock), so it keeps recording with the screen off.
+- **Crash-safe file format.** While recording, each encoded AAC frame is written to `session-<startedAt>.aac` with its own ADTS header, so the file is playable up to the last frame even if the app is killed or the battery dies. On stop, the frames are copied into `session-<startedAt>.m4a` without re-encoding (for precise seeking later) and the `.aac` is deleted. If the app finds a leftover `.aac` at launch, it runs the same step to recover that recording.
+- Recordings live in the app-specific external files folder (`Android/data/io.github.adagar.jamcapture/files/recordings`).
 
 ## Analysis
 
@@ -66,7 +68,7 @@ Suggestions aren't stored; they're recomputed from the per-frame numbers and the
 ## Roadmap
 
 1. ✅ **Skeleton + CI:** Gradle project, placeholder Compose app, Actions workflow producing an APK.
-2. **Recording:** foreground service, AAC file, level meter, sessions list, permissions.
+2. ✅ **Recording:** foreground service, crash-safe AAC file, level meter with clipping warning, sessions list with playback and delete, permissions.
 3. **Analysis + segmenter:** YAMNet worker, saved per-frame numbers, `:segmenter` module with tests.
 4. **Slice editor:** waveform, draggable regions, sliders, playback, saving takes and clips.
 5. **Song library + compare:** takes by song, A/B playback, notes and rating, sharing.
