@@ -1,13 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Notification icon: a white record dot inside a ring. -->
+<!--
+    Notification icon (DESIGN.md §3, Icons): on the 24dp grid with 2dp padding, a 2dp ring
+    (outer edge 20dp across) around a 10dp record dot. Plain white on transparent; the system
+    tints it.
+-->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
+    <!-- Ring: a 20dp circle with a 16dp hole. -->
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M12,2A10,10 0,1 1,12 22A10,10 0,1 1,12 2ZM12,4A8,8 0,1 0,12 20A8,8 0,1 0,12 4Z" />
+        android:fillType="evenOdd"
+        android:pathData="M12,2A10,10 0,1 1,12 22A10,10 0,1 1,12 2Z M12,4A8,8 0,1 1,12 20A8,8 0,1 1,12 4Z" />
+    <!-- Dot: 10dp across. -->
     <path
         android:fillColor="#FFFFFFFF"
         android:pathData="M12,7A5,5 0,1 1,12 17A5,5 0,1 1,12 7Z" />
