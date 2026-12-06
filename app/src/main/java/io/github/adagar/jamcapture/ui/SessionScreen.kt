@@ -7,47 +7,27 @@ import android.media.MediaPlayer
 import android.net.Uri
 import android.os.SystemClock
 import android.util.Log
-import android.widget.Toast
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -62,18 +42,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -91,10 +66,33 @@ import io.github.adagar.jamcapture.analysis.featuresFileFor
 import io.github.adagar.jamcapture.data.AnalysisState
 import io.github.adagar.jamcapture.data.AppDatabase
 import io.github.adagar.jamcapture.data.Session
+import io.github.adagar.jamcapture.ui.components.DotProgress
+import io.github.adagar.jamcapture.ui.components.Fader
+import io.github.adagar.jamcapture.ui.components.JamKey
+import io.github.adagar.jamcapture.ui.components.JamToastState
+import io.github.adagar.jamcapture.ui.components.JamTopBar
+import io.github.adagar.jamcapture.ui.components.KeySize
+import io.github.adagar.jamcapture.ui.components.Lamp
+import io.github.adagar.jamcapture.ui.components.LampState
+import io.github.adagar.jamcapture.ui.components.LocalJamToast
+import io.github.adagar.jamcapture.ui.components.PadDetailStrip
+import io.github.adagar.jamcapture.ui.components.PadGrid
+import io.github.adagar.jamcapture.ui.components.Pictogram
+import io.github.adagar.jamcapture.ui.components.PictogramKind
+import io.github.adagar.jamcapture.ui.components.Readout
+import io.github.adagar.jamcapture.ui.components.SessionTimeline
+import io.github.adagar.jamcapture.ui.components.SongPad
+import io.github.adagar.jamcapture.ui.components.StatusChip
+import io.github.adagar.jamcapture.ui.components.rememberHaptics
+import io.github.adagar.jamcapture.ui.components.rule
+import io.github.adagar.jamcapture.ui.theme.JamSpacing
+import io.github.adagar.jamcapture.ui.theme.JamTheme
+import io.github.adagar.jamcapture.ui.theme.ThemeMode
 import io.github.adagar.jamcapture.util.formatDuration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -102,9 +100,8 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 private const val TAG = "SessionScreen"
 
@@ -120,16 +117,44 @@ private sealed interface FramesLoad {
     class Loaded(val frames: List<FrameFeatures>) : FramesLoad
 }
 
-/** One session: its analysis status, or the songs found in it with the sensitivity sliders. */
+/** What the body of the session screen shows. */
+private sealed interface SessionPhase {
+    /** Analysis is done but its results are still being read. */
+    data object Loading : SessionPhase
+
+    /** Waiting for analysis to start. */
+    data object Pending : SessionPhase
+
+    /** Analysis running; [progress] is 0..100, or null before the first report. */
+    data class Analyzing(val progress: Int?) : SessionPhase
+
+    /** Analysis failed. */
+    data object Failed : SessionPhase
+
+    /** Analysis finished but its results couldn't be read. */
+    data object Unreadable : SessionPhase
+
+    class Done(val result: SegmentationResult) : SessionPhase
+}
+
+/** One session: its analysis status, or its songs as pads with the sensitivity faders. */
 @Composable
 fun SessionScreen(sessionId: Long, onBack: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val loadFlow: Flow<SessionLoad> = remember(sessionId) {
-        AppDatabase.get(context).sessionDao().observe(sessionId).map { session ->
+    val dao = remember(context) { AppDatabase.get(context).sessionDao() }
+    val loadFlow: Flow<SessionLoad> = remember(sessionId, dao) {
+        dao.observe(sessionId).map { session ->
             if (session == null) SessionLoad.Missing else SessionLoad.Loaded(session)
         }
     }
     val load by loadFlow.collectAsStateWithLifecycle(initialValue = SessionLoad.Loading)
+    // The session's number is its rank by start time, oldest first, as on the Sessions list.
+    val numberFlow: Flow<Int> = remember(sessionId, dao) {
+        dao.observeAll()
+            .map { all -> sessionNumber(all, sessionId) }
+            .distinctUntilChanged()
+    }
+    val number by numberFlow.collectAsStateWithLifecycle(initialValue = 0)
     val currentOnBack by rememberUpdatedState(onBack)
 
     // The session was deleted (or never existed): nothing to show.
@@ -138,19 +163,32 @@ fun SessionScreen(sessionId: Long, onBack: () -> Unit, modifier: Modifier = Modi
     }
 
     when (val current = load) {
-        is SessionLoad.Loaded -> SessionContent(current.session, onBack, modifier)
-        else -> Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            CircularProgressIndicator()
-        }
+        is SessionLoad.Loaded -> SessionContent(current.session, number, onBack, modifier)
+        else -> SessionFrame(
+            title = sessionTitle(number),
+            subtitle = null,
+            onBack = onBack,
+            modifier = modifier,
+        ) {}
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** 1-based rank of [sessionId] among [all] by start time, oldest first; 0 if it isn't there. */
+private fun sessionNumber(all: List<Session>, sessionId: Long): Int =
+    all.sortedBy { it.startedAt }.indexOfFirst { it.id == sessionId } + 1
+
+private fun sessionTitle(number: Int): String =
+    if (number > 0) String.format(Locale.US, "SESSION %02d", number) else "SESSION"
+
+private fun twoDigits(n: Int): String = String.format(Locale.US, "%02d", n)
+
 @Composable
-private fun SessionContent(session: Session, onBack: () -> Unit, modifier: Modifier = Modifier) {
+private fun SessionContent(session: Session, number: Int, onBack: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val dateFormat = remember { SimpleDateFormat("EEE, MMM d, yyyy · h:mm a", Locale.getDefault()) }
+    val toast = LocalJamToast.current
+    val haptics = rememberHaptics()
+    val dateFormat = remember { SimpleDateFormat("EEE dd MMM · HH:mm", Locale.getDefault()) }
     val state = session.analysisState
 
     val progressFlow = remember(session.id) { AnalysisScheduler.progress(context, session.id) }
@@ -211,19 +249,24 @@ private fun SessionContent(session: Session, onBack: () -> Unit, modifier: Modif
             delay(100)
         }
     }
+    // The song shown in the detail strip once playback stops.
+    var lastPlayed by remember(session.id) { mutableStateOf<Segment?>(null) }
 
     fun toggle(segment: Segment) {
         if (player.isPlaying(segment)) {
             player.stop()
-        } else if (!player.play(segment)) {
-            Toast.makeText(context, "Couldn't play this recording", Toast.LENGTH_SHORT).show()
+        } else if (player.play(segment)) {
+            lastPlayed = segment
+        } else {
+            haptics.reject()
+            toast.show("CAN'T PLAY THIS RECORDING")
         }
     }
 
     fun reanalyze() {
         player.stop()
         AnalysisScheduler.enqueue(context, session.id, force = true)
-        Toast.makeText(context, "Finding songs again…", Toast.LENGTH_SHORT).show()
+        toast.show("FINDING SONGS AGAIN")
     }
 
     fun share() {
@@ -232,171 +275,109 @@ private fun SessionContent(session: Session, onBack: () -> Unit, modifier: Modif
         val shareSettings = settings
         scope.launch {
             try {
-                shareAnalysis(context, session, loadedFrames, segments, shareSettings)
+                shareAnalysis(context, toast, session, loadedFrames, segments, shareSettings)
             } catch (e: Exception) {
                 Log.w(TAG, "Couldn't share the analysis", e)
-                Toast.makeText(context, "Couldn't share the analysis", Toast.LENGTH_SHORT).show()
+                toast.show("CAN'T SHARE THE ANALYSIS")
             }
         }
     }
 
-    var menuOpen by remember { mutableStateOf(false) }
+    val phase: SessionPhase = when {
+        state == AnalysisState.RUNNING -> SessionPhase.Analyzing(progress)
+        state == AnalysisState.FAILED -> SessionPhase.Failed
+        state != AnalysisState.DONE -> SessionPhase.Pending
+        framesLoad is FramesLoad.Failed -> SessionPhase.Unreadable
+        result == null -> SessionPhase.Loading
+        else -> SessionPhase.Done(result)
+    }
 
-    Scaffold(
-        modifier = modifier,
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        dateFormat.format(Date(session.startedAt)),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                actions = {
-                    Box {
-                        IconButton(onClick = { menuOpen = true }) {
-                            Icon(Icons.Filled.MoreVert, contentDescription = "More options")
-                        }
-                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            DropdownMenuItem(
-                                text = { Text("Re-analyze") },
-                                leadingIcon = { Icon(Icons.Filled.Refresh, contentDescription = null) },
-                                onClick = {
-                                    menuOpen = false
-                                    reanalyze()
-                                },
-                            )
-                            if (frames != null) {
-                                DropdownMenuItem(
-                                    text = { Text("Share analysis (CSV)") },
-                                    leadingIcon = { Icon(Icons.Filled.Share, contentDescription = null) },
-                                    onClick = {
-                                        menuOpen = false
-                                        share()
-                                    },
-                                )
-                            }
-                        }
-                    }
-                },
-            )
+    SessionBody(
+        title = sessionTitle(number),
+        subtitle = dateFormat.format(Date(session.startedAt)),
+        phase = phase,
+        totalMs = totalMs,
+        settings = settings,
+        playing = playingSegment,
+        positionMs = player.positionMs,
+        lastPlayed = lastPlayed,
+        canShare = frames != null,
+        onBack = onBack,
+        onReanalyze = { reanalyze() },
+        onShare = { share() },
+        onToggle = { toggle(it) },
+        onTimelineTap = { timeMs ->
+            val hit = result?.segments?.firstOrNull { timeMs >= it.startMs && timeMs < it.endMs }
+            if (hit != null) toggle(hit) else player.stop()
         },
-    ) { innerPadding ->
-        val contentModifier = Modifier
-            .fillMaxSize()
-            .padding(innerPadding)
-        when {
-            state != AnalysisState.DONE -> AnalysisStatus(
-                state = state,
-                progress = progress,
-                onRetry = { reanalyze() },
-                modifier = contentModifier,
-            )
-            framesLoad is FramesLoad.Failed -> StatusMessage(
-                title = "Couldn't read the analysis",
-                body = "Analyzing the session again usually fixes this.",
-                modifier = contentModifier,
-            ) {
-                Button(onClick = { reanalyze() }) { Text("Re-analyze") }
-            }
-            result == null -> Box(contentModifier, contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
-            }
-            else -> SongsContent(
-                result = result,
-                totalMs = totalMs,
-                settings = settings,
-                player = player,
-                onToggle = { toggle(it) },
-                onTimelineTap = { timeMs ->
-                    val hit = result.segments.firstOrNull { timeMs >= it.startMs && timeMs < it.endMs }
-                    if (hit != null) toggle(hit) else player.stop()
-                },
-                onSettingsChange = { transform -> settings = transform(settings) },
-                onSettingsChangeFinished = { SegmenterPrefs.save(context, settings) },
-                onResetSettings = {
-                    settings = SegmenterSettings.DEFAULT
-                    SegmenterPrefs.reset(context)
-                },
-                modifier = contentModifier,
-            )
-        }
-    }
+        onSettingsChange = { transform -> settings = transform(settings) },
+        onSettingsChangeFinished = { SegmenterPrefs.save(context, settings) },
+        onResetSettings = {
+            settings = SegmenterSettings.DEFAULT
+            SegmenterPrefs.reset(context)
+        },
+        modifier = modifier,
+    )
 }
 
-// region Status
+// region Layout
 
+/** The screen's frame: the top bar over a list that clears the navigation bar. */
 @Composable
-private fun AnalysisStatus(state: String, progress: Int?, onRetry: () -> Unit, modifier: Modifier = Modifier) {
-    when (state) {
-        AnalysisState.RUNNING -> StatusMessage(
-            title = if (progress == null) "Finding songs…" else "Finding songs… $progress%",
-            body = "This keeps going in the background, so you can leave this screen.",
-            modifier = modifier,
-        ) {
-            if (progress == null) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            } else {
-                LinearProgressIndicator(
-                    progress = { progress.coerceIn(0, 100) / 100f },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
-        AnalysisState.FAILED -> StatusMessage(
-            title = "Couldn't analyze this session",
-            body = "You can still play it from the Sessions list.",
-            modifier = modifier,
-        ) {
-            Button(onClick = onRetry) { Text("Try again") }
-        }
-        else -> StatusMessage(
-            title = "Waiting to find songs",
-            body = "The session will be analyzed shortly, in the background.",
-            modifier = modifier,
-        )
-    }
-}
-
-@Composable
-private fun StatusMessage(
+private fun SessionFrame(
     title: String,
-    body: String,
+    subtitle: String?,
+    onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    extra: @Composable () -> Unit = {},
+    actions: @Composable () -> Unit = {},
+    content: LazyListScope.() -> Unit,
 ) {
+    val colors = JamTheme.colors
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     Column(
-        modifier = modifier.padding(32.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier
+            .fillMaxSize()
+            .background(colors.ground),
     ) {
-        Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
-        Text(
-            body,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
+        // This screen fills the window outside the main Scaffold, so it pads for the system bars.
+        JamTopBar(
+            title = title,
+            subtitle = subtitle,
+            onBack = onBack,
+            windowInsets = WindowInsets.statusBars,
+            actions = { actions() },
         )
-        extra()
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal)),
+            contentPadding = PaddingValues(
+                start = JamSpacing.gutter,
+                end = JamSpacing.gutter,
+                top = JamSpacing.s4,
+                bottom = JamSpacing.s6 + navBottom,
+            ),
+            content = content,
+        )
     }
 }
 
-// endregion
-
-// region Songs
-
+/** Everything below the data: stateless, so previews can show each phase. */
 @Composable
-private fun SongsContent(
-    result: SegmentationResult,
+private fun SessionBody(
+    title: String,
+    subtitle: String?,
+    phase: SessionPhase,
     totalMs: Long,
     settings: SegmenterSettings,
-    player: RegionPlayer,
+    playing: Segment?,
+    positionMs: Long,
+    lastPlayed: Segment?,
+    canShare: Boolean,
+    onBack: () -> Unit,
+    onReanalyze: () -> Unit,
+    onShare: () -> Unit,
     onToggle: (Segment) -> Unit,
     onTimelineTap: (Long) -> Unit,
     onSettingsChange: ((SegmenterSettings) -> SegmenterSettings) -> Unit,
@@ -404,295 +385,374 @@ private fun SongsContent(
     onResetSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val songs = result.songs
-    val fragments = result.segments.filter { it.kind == SegmentKind.FRAGMENT }
-    var fragmentsExpanded by rememberSaveable { mutableStateOf(false) }
-    val playheadMs = if (player.playing != null) player.positionMs else null
+    val colors = JamTheme.colors
+    val type = JamTheme.type
+    val toast = LocalJamToast.current
+    var bitsExpanded by rememberSaveable { mutableStateOf(false) }
 
-    LazyColumn(
+    SessionFrame(
+        title = title,
+        subtitle = subtitle,
+        onBack = onBack,
         modifier = modifier,
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        actions = {
+            // Legends are in the content descriptions, and shown as a toast on long press.
+            JamKey(
+                onClick = onReanalyze,
+                icon = AppIcons.Reanalyze,
+                contentDescription = "Re-analyze",
+                size = KeySize.S,
+                onLongClick = { toast.show("RE-ANALYZE") },
+                onLongClickLabel = "Show name",
+            )
+            JamKey(
+                onClick = onShare,
+                icon = AppIcons.Share,
+                contentDescription = "Share analysis as CSV",
+                size = KeySize.S,
+                enabled = canShare,
+                onLongClick = { toast.show("SHARE CSV") },
+                onLongClickLabel = "Show name",
+            )
+        },
     ) {
-        item {
-            Timeline(
-                result = result,
-                totalMs = totalMs,
-                threshold = settings.threshold,
-                playheadMs = playheadMs,
-                onTap = onTimelineTap,
-            )
-        }
-        item {
-            Text(
-                songsHeader(songs.size, fragments.size),
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.padding(top = 8.dp),
-            )
-        }
-        if (songs.isEmpty()) {
-            item {
-                Text(
-                    "Try a lower threshold or a shorter minimum song length below.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        itemsIndexed(songs) { index, song ->
-            SegmentRow(
-                label = "Song ${index + 1}",
-                segment = song,
-                playing = player.isPlaying(song),
-                positionMs = player.positionMs,
-                onToggle = { onToggle(song) },
-            )
-        }
-        if (fragments.isNotEmpty()) {
-            item {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { fragmentsExpanded = !fragmentsExpanded }
-                        .padding(vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        "Short bits (${fragments.size})",
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Icon(
-                        if (fragmentsExpanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
-                        contentDescription = if (fragmentsExpanded) "Hide short bits" else "Show short bits",
-                    )
-                }
-            }
-            if (fragmentsExpanded) {
-                itemsIndexed(fragments) { index, fragment ->
-                    SegmentRow(
-                        label = "Short bit ${index + 1}",
-                        segment = fragment,
-                        playing = player.isPlaying(fragment),
-                        positionMs = player.positionMs,
-                        onToggle = { onToggle(fragment) },
-                    )
-                }
-            }
-        }
-        item {
-            SensitivityPanel(
-                settings = settings,
-                onChange = onSettingsChange,
-                onChangeFinished = onSettingsChangeFinished,
-                onReset = onResetSettings,
-                modifier = Modifier.padding(top = 8.dp),
-            )
-        }
-    }
-}
+        when (phase) {
+            SessionPhase.Loading -> item("timeline") { SessionTimeline(totalMs = totalMs) }
 
-private fun songsHeader(songCount: Int, fragmentCount: Int): String {
-    val songsText = when (songCount) {
-        0 -> "No songs found"
-        1 -> "1 song found"
-        else -> "$songCount songs found"
+            SessionPhase.Pending -> {
+                item("timeline") {
+                    SessionTimeline(totalMs = totalMs) {
+                        StatusChip(LampState.Off, "QUEUED", contentDescription = "Queued")
+                    }
+                }
+                item("status") {
+                    Text(
+                        "Waiting to find songs. It runs in the background.",
+                        style = type.body,
+                        color = colors.ink,
+                        modifier = Modifier.padding(top = JamSpacing.s4),
+                    )
+                }
+            }
+
+            is SessionPhase.Analyzing -> {
+                val percent = phase.progress?.coerceIn(0, 100)
+                item("timeline") {
+                    SessionTimeline(totalMs = totalMs) {
+                        DotProgress(
+                            progress = percent?.let { it / 100f },
+                            contentDescription = "Finding songs",
+                        )
+                    }
+                }
+                item("status") {
+                    Column(Modifier.padding(top = JamSpacing.s4)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+                            Text(
+                                "FINDING",
+                                style = type.title,
+                                color = colors.ink,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(bottom = 6.dp),
+                            )
+                            val text = percent?.toString().orEmpty()
+                            Readout(
+                                value = text,
+                                ghost = "8".repeat((2 - text.length).coerceAtLeast(0)),
+                                unit = "%",
+                                style = type.readoutL,
+                                spoken = if (percent == null) "Starting" else "$percent percent",
+                            )
+                        }
+                        Text(
+                            "You can leave this screen.",
+                            style = type.caption,
+                            color = colors.inkMuted,
+                            modifier = Modifier.padding(top = JamSpacing.s1),
+                        )
+                    }
+                }
+            }
+
+            SessionPhase.Failed, SessionPhase.Unreadable -> {
+                item("timeline") { SessionTimeline(totalMs = totalMs) }
+                item("status") {
+                    FailedStatus(
+                        detail = if (phase == SessionPhase.Failed) {
+                            "You can still play it from the Sessions list."
+                        } else {
+                            "Its results couldn't be read. Analyzing it again usually fixes this."
+                        },
+                        onRetry = onReanalyze,
+                    )
+                }
+            }
+
+            is SessionPhase.Done -> doneItems(
+                result = phase.result,
+                totalMs = totalMs,
+                settings = settings,
+                playing = playing,
+                positionMs = positionMs,
+                lastPlayed = lastPlayed,
+                bitsExpanded = bitsExpanded,
+                onToggleBits = { bitsExpanded = !bitsExpanded },
+                onToggle = onToggle,
+                onTimelineTap = onTimelineTap,
+                onSettingsChange = onSettingsChange,
+                onSettingsChangeFinished = onSettingsChangeFinished,
+                onResetSettings = onResetSettings,
+            )
+        }
     }
-    val fragmentsText = when (fragmentCount) {
-        0 -> ""
-        1 -> " · 1 short bit"
-        else -> " · $fragmentCount short bits"
-    }
-    return songsText + fragmentsText
 }
 
 @Composable
-private fun SegmentRow(
-    label: String,
-    segment: Segment,
-    playing: Boolean,
-    positionMs: Long,
-    onToggle: () -> Unit,
-) {
-    Row(
+private fun FailedStatus(detail: String, onRetry: () -> Unit) {
+    val colors = JamTheme.colors
+    val type = JamTheme.type
+    Column(
         Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(top = JamSpacing.s4),
+        verticalArrangement = Arrangement.spacedBy(JamSpacing.s2),
     ) {
-        FilledTonalIconButton(onClick = onToggle) {
-            Icon(
-                if (playing) AppIcons.Stop else Icons.Filled.PlayArrow,
-                contentDescription = if (playing) "Stop $label" else "Play $label",
-            )
-        }
-        Column(
-            Modifier
-                .weight(1f)
-                .padding(horizontal = 12.dp),
+        Row(
+            Modifier.semantics(mergeDescendants = true) { heading() },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(JamSpacing.s3),
         ) {
-            Text(label, style = MaterialTheme.typography.titleMedium)
-            Text(
-                "${formatDuration(segment.startMs)} – ${formatDuration(segment.endMs)}",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (playing) {
-                val fraction = if (segment.durationMs > 0) {
-                    ((positionMs - segment.startMs).toFloat() / segment.durationMs).coerceIn(0f, 1f)
-                } else {
-                    0f
-                }
-                LinearProgressIndicator(
-                    progress = { fraction },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp),
-                )
-            }
+            Lamp(LampState.Alert)
+            Text("COULDN'T ANALYZE", style = type.title, color = colors.ink)
         }
-        Text(
-            formatDuration(segment.durationMs),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Text(detail, style = type.body, color = colors.ink)
+        JamKey(
+            onClick = onRetry,
+            label = "TRY AGAIN",
+            size = KeySize.Wide,
+            modifier = Modifier.padding(top = JamSpacing.s2),
         )
     }
 }
 
-// endregion
+/** The finished analysis: timeline, song pads, short bits and the sensitivity faders. */
+private fun LazyListScope.doneItems(
+    result: SegmentationResult,
+    totalMs: Long,
+    settings: SegmenterSettings,
+    playing: Segment?,
+    positionMs: Long,
+    lastPlayed: Segment?,
+    bitsExpanded: Boolean,
+    onToggleBits: () -> Unit,
+    onToggle: (Segment) -> Unit,
+    onTimelineTap: (Long) -> Unit,
+    onSettingsChange: ((SegmenterSettings) -> SegmenterSettings) -> Unit,
+    onSettingsChangeFinished: () -> Unit,
+    onResetSettings: () -> Unit,
+) {
+    val segments = result.segments
+    val songs = segments.filter { it.kind == SegmentKind.SONG }
+    val bits = segments.filter { it.kind == SegmentKind.FRAGMENT }
+    fun isPlaying(segment: Segment) = segmentIsPlaying(playing, positionMs, segment)
+    fun fractionOf(segment: Segment): Float =
+        if (segment.durationMs > 0) {
+            ((positionMs - segment.startMs).toFloat() / segment.durationMs).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
 
-// region Timeline
+    val playingNow = segments.firstOrNull { isPlaying(it) }
+    // The detail strip follows the playing song, else the last one played, else song 01.
+    val detail = playingNow
+        ?: lastPlayed?.let { last ->
+            segments.firstOrNull { it == last }
+                ?: segments.firstOrNull { it.kind == last.kind && last.startMs >= it.startMs && last.startMs < it.endMs }
+        }
+        ?: songs.firstOrNull()
 
-/** Colors for the timeline, all from the theme so a restyle only touches this. */
-private class TimelineColors(
-    val background: Color,
-    val song: Color,
-    val fragment: Color,
-    val score: Color,
-    val threshold: Color,
-    val playhead: Color,
-)
+    item("timeline") {
+        SessionTimeline(
+            totalMs = totalMs,
+            segments = segments,
+            score = result.score,
+            threshold = settings.threshold,
+            playingSegment = playingNow,
+            playheadMs = { if (playing != null) positionMs else null },
+            onTapTime = onTimelineTap,
+        )
+    }
 
+    item("songs-header") {
+        SongsHeader(songCount = songs.size, bitCount = bits.size)
+    }
+
+    if (songs.isEmpty()) {
+        item("no-songs") { NoSongs() }
+    } else {
+        item("pads") {
+            PadGrid(songs) { index, song, padModifier ->
+                val songPlaying = isPlaying(song)
+                SongPad(
+                    number = index + 1,
+                    segment = song,
+                    onClick = { onToggle(song) },
+                    playing = songPlaying,
+                    progress = { if (songPlaying) fractionOf(song) else 0f },
+                    modifier = padModifier,
+                )
+            }
+        }
+    }
+
+    if (detail != null) {
+        item("detail") {
+            val isSong = detail.kind == SegmentKind.SONG
+            val list = if (isSong) songs else bits
+            val n = list.indexOf(detail) + 1
+            PadDetailStrip(
+                title = if (isSong) "SONG ${twoDigits(n)}" else "BIT ${twoDigits(n)}",
+                spokenTitle = if (isSong) "song $n" else "short bit $n",
+                segment = detail,
+                playing = isPlaying(detail),
+                elapsedMs = positionMs,
+                onToggle = { onToggle(detail) },
+                modifier = Modifier.padding(top = JamSpacing.s3),
+            )
+        }
+    }
+
+    if (bits.isNotEmpty()) {
+        item("bits-header") {
+            ShortBitsHeader(count = bits.size, expanded = bitsExpanded, onToggle = onToggleBits)
+        }
+        if (bitsExpanded) {
+            item("bits") {
+                PadGrid(
+                    bits,
+                    columns = 5,
+                    modifier = Modifier.padding(top = JamSpacing.s3),
+                ) { index, bit, padModifier ->
+                    val bitPlaying = isPlaying(bit)
+                    SongPad(
+                        number = index + 1,
+                        segment = bit,
+                        onClick = { onToggle(bit) },
+                        slot = null,
+                        playing = bitPlaying,
+                        progress = { if (bitPlaying) fractionOf(bit) else 0f },
+                        compact = true,
+                        modifier = padModifier,
+                    )
+                }
+            }
+        }
+    }
+
+    item("sensitivity") {
+        SensitivityPanel(
+            settings = settings,
+            onChange = onSettingsChange,
+            onChangeFinished = onSettingsChangeFinished,
+            onReset = onResetSettings,
+            modifier = Modifier.padding(top = JamSpacing.s6),
+        )
+    }
+}
+
+/** `SONGS 05` with `BITS 02` on the right. */
 @Composable
-private fun timelineColors(): TimelineColors {
-    val scheme = MaterialTheme.colorScheme
-    return TimelineColors(
-        background = scheme.surfaceVariant,
-        song = scheme.primary.copy(alpha = 0.22f),
-        fragment = scheme.onSurfaceVariant.copy(alpha = 0.10f),
-        score = scheme.primary.copy(alpha = 0.75f),
-        threshold = scheme.onSurfaceVariant.copy(alpha = 0.8f),
-        playhead = scheme.tertiary,
-    )
+private fun SongsHeader(songCount: Int, bitCount: Int) {
+    val colors = JamTheme.colors
+    val type = JamTheme.type
+    val songsSpoken = when (songCount) {
+        0 -> "No songs"
+        1 -> "1 song"
+        else -> "$songCount songs"
+    }
+    val bitsSpoken = when (bitCount) {
+        0 -> "no short bits"
+        1 -> "1 short bit"
+        else -> "$bitCount short bits"
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = JamSpacing.s6, bottom = JamSpacing.s3)
+            .clearAndSetSemantics {
+                heading()
+                contentDescription = "$songsSpoken, $bitsSpoken"
+            },
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        Text(
+            "SONGS",
+            style = type.title,
+            color = colors.ink,
+            modifier = Modifier
+                .weight(1f)
+                .padding(bottom = 2.dp),
+        )
+        Readout(value = twoDigits(songCount), style = type.readoutM)
+        Spacer(Modifier.width(JamSpacing.s4))
+        Text(
+            "BITS ${twoDigits(bitCount)}",
+            style = type.label,
+            color = colors.inkMuted,
+            modifier = Modifier.padding(bottom = 5.dp),
+        )
+    }
 }
 
 @Composable
-private fun Timeline(
-    result: SegmentationResult,
-    totalMs: Long,
-    threshold: Float,
-    playheadMs: Long?,
-    onTap: (Long) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = timelineColors()
-    val currentOnTap by rememberUpdatedState(onTap)
-    val currentTotalMs by rememberUpdatedState(totalMs)
+private fun NoSongs() {
+    val colors = JamTheme.colors
+    val type = JamTheme.type
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = JamSpacing.s2),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(JamSpacing.s4),
+    ) {
+        Pictogram(PictogramKind.Pads, Modifier.size(160.dp))
+        Text(
+            "Try a lower threshold or a shorter MIN SONG.",
+            style = type.body,
+            color = colors.ink,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
 
-    Column(modifier) {
-        Canvas(
-            Modifier
-                .fillMaxWidth()
-                .height(100.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(colors.background)
-                .semantics { contentDescription = "Session timeline. Tap a song to play it." }
-                .pointerInput(Unit) {
-                    detectTapGestures { offset ->
-                        val width = size.width
-                        if (width > 0 && currentTotalMs > 0) {
-                            val fraction = (offset.x / width).coerceIn(0f, 1f)
-                            currentOnTap((fraction * currentTotalMs).toLong())
-                        }
-                    }
-                },
-        ) {
-            val w = size.width
-            val h = size.height
-            if (totalMs <= 0L || w <= 0f) return@Canvas
-            fun xOf(ms: Long): Float = ms.toFloat() / totalMs * w
-
-            // Suggested slices behind the score.
-            for (segment in result.segments) {
-                val left = xOf(segment.startMs)
-                val right = xOf(segment.endMs)
-                drawRect(
-                    color = if (segment.kind == SegmentKind.SONG) colors.song else colors.fragment,
-                    topLeft = Offset(left, 0f),
-                    size = Size(max(right - left, 1f), h),
-                )
-            }
-
-            // The score, downsampled to one value (the max) per pixel column.
-            val score = result.score
-            if (score.isNotEmpty()) {
-                val columns = max(w.toInt(), 1)
-                val framesPerColumn = (totalMs.toFloat() / AnalysisConstants.FRAME_MS) / columns
-                val path = Path()
-                path.moveTo(0f, h)
-                for (c in 0 until columns) {
-                    val from = (c * framesPerColumn).toInt()
-                    val to = max(((c + 1) * framesPerColumn).toInt(), from + 1)
-                    var peak = 0f
-                    var i = from
-                    val end = min(to, score.size)
-                    while (i < end) {
-                        if (score[i] > peak) peak = score[i]
-                        i++
-                    }
-                    val y = h - peak.coerceIn(0f, 1f) * h
-                    path.lineTo(c.toFloat(), y)
-                    path.lineTo((c + 1).toFloat(), y)
-                }
-                path.lineTo(w, h)
-                path.close()
-                drawPath(path = path, color = colors.score)
-            }
-
-            // Threshold.
-            val thresholdY = h - threshold.coerceIn(0f, 1f) * h
-            drawLine(
-                color = colors.threshold,
-                start = Offset(0f, thresholdY),
-                end = Offset(w, thresholdY),
-                strokeWidth = 1.dp.toPx(),
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()), 0f),
-            )
-
-            // Playhead.
-            if (playheadMs != null) {
-                val x = xOf(playheadMs).coerceIn(0f, w)
-                drawLine(
-                    color = colors.playhead,
-                    start = Offset(x, 0f),
-                    end = Offset(x, h),
-                    strokeWidth = 2.dp.toPx(),
-                )
-            }
-        }
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(top = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            val labelStyle = MaterialTheme.typography.labelSmall
-            val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
-            Text("0:00", style = labelStyle, color = labelColor)
-            Text(formatDuration(totalMs / 2), style = labelStyle, color = labelColor)
-            Text(formatDuration(totalMs), style = labelStyle, color = labelColor)
-        }
+/** `SHORT BITS 02` and the key that shows or hides them, over a rule. */
+@Composable
+private fun ShortBitsHeader(count: Int, expanded: Boolean, onToggle: () -> Unit) {
+    val colors = JamTheme.colors
+    val type = JamTheme.type
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = JamSpacing.s4)
+            .rule(colors.rule)
+            .padding(bottom = JamSpacing.s2),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "SHORT BITS ${twoDigits(count)}",
+            style = type.label,
+            color = colors.ink,
+            modifier = Modifier
+                .weight(1f)
+                .semantics { heading() },
+        )
+        JamKey(
+            onClick = onToggle,
+            icon = if (expanded) AppIcons.Collapse else AppIcons.Expand,
+            contentDescription = if (expanded) "Hide short bits" else "Show short bits",
+            size = KeySize.S,
+        )
     }
 }
 
@@ -708,106 +768,123 @@ private fun SensitivityPanel(
     onReset: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Card(modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+    val colors = JamTheme.colors
+    val type = JamTheme.type
+    val defaults = SegmenterSettings.DEFAULT
+    Column(
+        modifier
+            .fillMaxWidth()
+            .rule(colors.rule, top = true)
+            .padding(top = JamSpacing.s4),
+        verticalArrangement = Arrangement.spacedBy(JamSpacing.s6),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
                 Text(
-                    "Sensitivity",
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f),
+                    "SENSITIVITY",
+                    style = type.title,
+                    color = colors.ink,
+                    modifier = Modifier.semantics { heading() },
                 )
-                TextButton(onClick = onReset) { Text("Reset to defaults") }
+                Text("Applies to every session.", style = type.caption, color = colors.inkMuted)
             }
-            Text(
-                "These apply to every session.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            SettingSlider(
-                label = "Threshold",
-                valueText = "${(settings.threshold * 100).roundToInt()}%",
-                help = "Lower finds quieter songs; higher ignores noodling.",
-                value = settings.threshold,
-                range = SegmenterSettings.THRESHOLD_RANGE,
-                step = 0.01f,
-                onValueChange = { v -> onChange { it.copy(threshold = v) } },
-                onValueChangeFinished = onChangeFinished,
-            )
-            SettingSlider(
-                label = "Minimum gap",
-                valueText = "${settings.minGapSec.roundToInt()} s",
-                help = "Breaks shorter than this don't split a song.",
-                value = settings.minGapSec,
-                range = SegmenterSettings.MIN_GAP_RANGE_SEC,
-                step = 1f,
-                onValueChange = { v -> onChange { it.copy(minGapSec = v) } },
-                onValueChangeFinished = onChangeFinished,
-            )
-            SettingSlider(
-                label = "Minimum song length",
-                valueText = formatDuration((settings.minSongSec * 1000).toLong()),
-                help = "Anything shorter is listed as a short bit.",
-                value = settings.minSongSec,
-                range = SegmenterSettings.MIN_SONG_RANGE_SEC,
-                step = 5f,
-                onValueChange = { v -> onChange { it.copy(minSongSec = v) } },
-                onValueChangeFinished = onChangeFinished,
-            )
-            SettingSlider(
-                label = "Edge padding",
-                valueText = String.format(Locale.US, "%.1f s", settings.padSec),
-                help = "Extra time kept before and after each song.",
-                value = settings.padSec,
-                range = SegmenterSettings.PAD_RANGE_SEC,
-                step = 0.5f,
-                onValueChange = { v -> onChange { it.copy(padSec = v) } },
-                onValueChangeFinished = onChangeFinished,
+            JamKey(
+                onClick = onReset,
+                label = "RESET",
+                contentDescription = "Reset sensitivity to defaults",
             )
         }
+
+        val thresholdPercent = (settings.threshold * 100).roundToInt()
+        Fader(
+            number = 1,
+            name = "Threshold",
+            value = settings.threshold,
+            onValueChange = { v -> onChange { it.copy(threshold = v) } },
+            range = SegmenterSettings.THRESHOLD_RANGE,
+            step = 0.01f,
+            defaultValue = defaults.threshold,
+            valueText = "$thresholdPercent",
+            unit = "%",
+            spokenValue = "$thresholdPercent percent",
+            majorStep = 0.1f,
+            help = "Lower finds quieter songs; higher ignores noodling.",
+            onValueChangeFinished = onChangeFinished,
+        )
+        val gapSec = settings.minGapSec.roundToInt()
+        Fader(
+            number = 2,
+            name = "Min gap",
+            value = settings.minGapSec,
+            onValueChange = { v -> onChange { it.copy(minGapSec = v) } },
+            range = SegmenterSettings.MIN_GAP_RANGE_SEC,
+            step = 1f,
+            defaultValue = defaults.minGapSec,
+            valueText = "$gapSec",
+            unit = "S",
+            spokenValue = if (gapSec == 1) "1 second" else "$gapSec seconds",
+            majorStep = 5f,
+            help = "Breaks shorter than this don't split a song.",
+            onValueChangeFinished = onChangeFinished,
+        )
+        val minSongMs = (settings.minSongSec * 1000).roundToInt().toLong()
+        Fader(
+            number = 3,
+            name = "Min song",
+            value = settings.minSongSec,
+            onValueChange = { v -> onChange { it.copy(minSongSec = v) } },
+            range = SegmenterSettings.MIN_SONG_RANGE_SEC,
+            step = 5f,
+            defaultValue = defaults.minSongSec,
+            valueText = formatDuration(minSongMs),
+            spokenValue = spokenMinutesSeconds(minSongMs),
+            majorStep = 60f,
+            help = "Anything shorter is listed as a short bit.",
+            onValueChangeFinished = onChangeFinished,
+        )
+        val padText = String.format(Locale.US, "%.1f", settings.padSec)
+        Fader(
+            number = 4,
+            name = "Edge pad",
+            value = settings.padSec,
+            onValueChange = { v -> onChange { it.copy(padSec = v) } },
+            range = SegmenterSettings.PAD_RANGE_SEC,
+            step = 0.5f,
+            defaultValue = defaults.padSec,
+            valueText = padText,
+            unit = "S",
+            spokenValue = "$padText seconds",
+            majorStep = 1f,
+            help = "Extra time kept before and after each song.",
+            onValueChangeFinished = onChangeFinished,
+        )
     }
 }
 
-/**
- * A labeled slider. Values snap to multiples of [step] without drawing tick
- * marks (some ranges would need dozens).
- */
-@Composable
-private fun SettingSlider(
-    label: String,
-    valueText: String,
-    help: String,
-    value: Float,
-    range: ClosedFloatingPointRange<Float>,
-    step: Float,
-    onValueChange: (Float) -> Unit,
-    onValueChangeFinished: () -> Unit,
-) {
-    Column(Modifier.padding(top = 16.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-            Text(valueText, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-        }
-        Slider(
-            value = value.coerceIn(range),
-            onValueChange = { raw ->
-                val snapped = ((raw / step).roundToInt() * step).coerceIn(range)
-                onValueChange(snapped)
-            },
-            valueRange = range,
-            onValueChangeFinished = onValueChangeFinished,
-        )
-        Text(
-            help,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
+/** "1 minute 15 seconds". */
+private fun spokenMinutesSeconds(ms: Long): String {
+    val total = ms.coerceAtLeast(0) / 1000
+    val m = total / 60
+    val s = total % 60
+    val parts = mutableListOf<String>()
+    if (m > 0) parts += if (m == 1L) "1 minute" else "$m minutes"
+    if (s > 0 || parts.isEmpty()) parts += if (s == 1L) "1 second" else "$s seconds"
+    return parts.joinToString(" ")
 }
 
 // endregion
 
 // region Playback
+
+/**
+ * Whether [segment] is the one playing. Also true for the slice under the playhead when the
+ * sliders moved its edges, so the same song stays lit.
+ */
+private fun segmentIsPlaying(playing: Segment?, positionMs: Long, segment: Segment): Boolean {
+    val current = playing ?: return false
+    return current == segment ||
+        (current.kind == segment.kind && positionMs >= segment.startMs && positionMs < segment.endMs)
+}
 
 /** Plays one slice of the session at a time. Main thread only. */
 private class RegionPlayer(private val audioPath: String) {
@@ -828,11 +905,7 @@ private class RegionPlayer(private val audioPath: String) {
     private var seeking = false
 
     /** Whether [segment] is playing. Also true for the slice under the playhead if the sliders moved the edges. */
-    fun isPlaying(segment: Segment): Boolean {
-        val current = playing ?: return false
-        return current == segment ||
-            (current.kind == segment.kind && positionMs >= segment.startMs && positionMs < segment.endMs)
-    }
+    fun isPlaying(segment: Segment): Boolean = segmentIsPlaying(playing, positionMs, segment)
 
     /** Starts playing [segment] from its start. Returns false if the audio couldn't be played. */
     fun play(segment: Segment): Boolean {
@@ -941,6 +1014,7 @@ private class RegionPlayer(private val audioPath: String) {
 /** Writes the features plus the current suggestions to a CSV in the share cache and opens the share sheet. */
 private suspend fun shareAnalysis(
     context: Context,
+    toast: JamToastState,
     session: Session,
     frames: List<FrameFeatures>,
     segments: List<Segment>,
@@ -981,7 +1055,107 @@ private suspend fun shareAnalysis(
     try {
         context.startActivity(Intent.createChooser(send, "Share analysis"))
     } catch (e: ActivityNotFoundException) {
-        Toast.makeText(context, "No app can receive the file", Toast.LENGTH_SHORT).show()
+        toast.show("NO APP CAN TAKE THE FILE")
+    }
+}
+
+// endregion
+
+// region Previews
+
+private val PreviewTotalMs = 62 * 60_000L
+
+private val PreviewSegments = listOf(
+    Segment(192_000, 460_000, SegmentKind.SONG),
+    Segment(560_000, 600_000, SegmentKind.FRAGMENT),
+    Segment(724_000, 1_011_000, SegmentKind.SONG),
+    Segment(1_100_000, 1_432_000, SegmentKind.SONG),
+    Segment(1_600_000, 1_894_000, SegmentKind.SONG),
+    Segment(2_100_000, 2_150_000, SegmentKind.FRAGMENT),
+    Segment(2_400_000, 2_778_000, SegmentKind.SONG),
+)
+
+private fun previewResult(): SegmentationResult {
+    val frames = (PreviewTotalMs / AnalysisConstants.FRAME_MS).toInt()
+    val score = FloatArray(frames) { i ->
+        val t = i * AnalysisConstants.FRAME_MS
+        val wobble = 0.08f * sin(i / 9f)
+        val base = when (PreviewSegments.firstOrNull { t >= it.startMs && t < it.endMs }?.kind) {
+            SegmentKind.SONG -> 0.78f
+            SegmentKind.FRAGMENT -> 0.5f
+            null -> 0.1f
+        }
+        (base + wobble).coerceIn(0f, 1f)
+    }
+    return SegmentationResult(PreviewSegments, score)
+}
+
+@Composable
+private fun SessionBodyPreview(phase: SessionPhase, playing: Segment? = null, positionMs: Long = 0L) {
+    SessionBody(
+        title = "SESSION 07",
+        subtitle = "Sat 14 Nov · 19:32",
+        phase = phase,
+        totalMs = PreviewTotalMs,
+        settings = SegmenterSettings.DEFAULT,
+        playing = playing,
+        positionMs = positionMs,
+        lastPlayed = playing,
+        canShare = phase is SessionPhase.Done,
+        onBack = {},
+        onReanalyze = {},
+        onShare = {},
+        onToggle = {},
+        onTimelineTap = {},
+        onSettingsChange = {},
+        onSettingsChangeFinished = {},
+        onResetSettings = {},
+    )
+}
+
+@Preview(name = "Session, done, dark", widthDp = 360, heightDp = 1400)
+@Composable
+private fun SessionDoneDarkPreview() {
+    JamTheme(ThemeMode.DARK) {
+        SessionBodyPreview(
+            SessionPhase.Done(remember { previewResult() }),
+            playing = PreviewSegments[2],
+            positionMs = 820_000L,
+        )
+    }
+}
+
+@Preview(name = "Session, done, light", widthDp = 360, heightDp = 1400)
+@Composable
+private fun SessionDoneLightPreview() {
+    JamTheme(ThemeMode.LIGHT) {
+        SessionBodyPreview(
+            SessionPhase.Done(remember { previewResult() }),
+            playing = PreviewSegments[2],
+            positionMs = 820_000L,
+        )
+    }
+}
+
+@Preview(name = "Session, analyzing", widthDp = 360, heightDp = 640)
+@Composable
+private fun SessionAnalyzingPreview() {
+    JamTheme(ThemeMode.DARK) { SessionBodyPreview(SessionPhase.Analyzing(40)) }
+}
+
+@Preview(name = "Session, failed", widthDp = 360, heightDp = 640)
+@Composable
+private fun SessionFailedPreview() {
+    JamTheme(ThemeMode.DARK) { SessionBodyPreview(SessionPhase.Failed) }
+}
+
+@Preview(name = "Session, no songs", widthDp = 360, heightDp = 900)
+@Composable
+private fun SessionNoSongsPreview() {
+    JamTheme(ThemeMode.LIGHT) {
+        SessionBodyPreview(
+            SessionPhase.Done(remember { SegmentationResult(emptyList(), FloatArray(0)) }),
+        )
     }
 }
 
