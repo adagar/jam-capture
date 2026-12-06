@@ -15,7 +15,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -30,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -39,17 +39,25 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.adagar.jamcapture.analysis.AnalysisScheduler
+import io.github.adagar.jamcapture.analysis.FeatureFile
+import io.github.adagar.jamcapture.analysis.Segmenter
+import io.github.adagar.jamcapture.analysis.SegmenterPrefs
+import io.github.adagar.jamcapture.analysis.featuresFileFor
+import io.github.adagar.jamcapture.data.AnalysisState
 import io.github.adagar.jamcapture.data.AppDatabase
 import io.github.adagar.jamcapture.data.Session
 import io.github.adagar.jamcapture.data.SessionStore
 import io.github.adagar.jamcapture.util.formatDuration
 import io.github.adagar.jamcapture.util.formatSize
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** Plays one session at a time, start to finish. The slice editor will replace this. */
+/** Plays one session at a time, start to finish. */
 private class SessionPlayer {
     var playingId by mutableStateOf<Long?>(null)
         private set
@@ -86,7 +94,7 @@ private class SessionPlayer {
 }
 
 @Composable
-fun SessionsScreen(modifier: Modifier = Modifier) {
+fun SessionsScreen(onOpenSession: (Long) -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val sessionsFlow = remember { AppDatabase.get(context).sessionDao().observeAll() }
@@ -117,7 +125,7 @@ fun SessionsScreen(modifier: Modifier = Modifier) {
         ) {
             item {
                 Text(
-                    "Slicing sessions into songs comes in a later update. For now you can play them back.",
+                    "Tap a session to see the songs found in it.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -127,6 +135,10 @@ fun SessionsScreen(modifier: Modifier = Modifier) {
                     session = session,
                     title = dateFormat.format(Date(session.startedAt)),
                     playing = player.playingId == session.id,
+                    onOpen = {
+                        if (player.playingId != null) player.stop()
+                        onOpenSession(session.id)
+                    },
                     onPlay = {
                         if (!player.toggle(session)) {
                             Toast.makeText(context, "Couldn't play this recording", Toast.LENGTH_SHORT).show()
@@ -162,14 +174,15 @@ private fun SessionCard(
     session: Session,
     title: String,
     playing: Boolean,
+    onOpen: () -> Unit,
     onPlay: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    Card(Modifier.fillMaxWidth()) {
+    Card(onClick = onOpen, modifier = Modifier.fillMaxWidth()) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             FilledTonalIconButton(onClick = onPlay) {
                 Icon(
-                    if (playing) Icons.Filled.Stop else Icons.Filled.PlayArrow,
+                    if (playing) AppIcons.Stop else Icons.Filled.PlayArrow,
                     contentDescription = if (playing) "Stop" else "Play",
                 )
             }
@@ -185,10 +198,55 @@ private fun SessionCard(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                AnalysisStatusLine(session)
             }
             IconButton(onClick = onDelete) {
                 Icon(Icons.Outlined.Delete, contentDescription = "Delete session")
             }
         }
     }
+}
+
+/** One line saying how far song-finding has got for [session]. */
+@Composable
+private fun AnalysisStatusLine(session: Session) {
+    val context = LocalContext.current
+    val text = when (session.analysisState) {
+        AnalysisState.RUNNING -> {
+            val progressFlow = remember(session.id) { AnalysisScheduler.progress(context, session.id) }
+            val progress by progressFlow.collectAsStateWithLifecycle(initialValue = null)
+            val percent = progress
+            if (percent == null) "Finding songs…" else "Finding songs… $percent%"
+        }
+        AnalysisState.FAILED -> "Couldn't analyze. Open to retry."
+        AnalysisState.DONE -> {
+            val songCount by produceState<Int?>(null, session.id, session.audioPath, session.durationMs) {
+                value = withContext(Dispatchers.IO) {
+                    try {
+                        val frames = FeatureFile.read(featuresFileFor(session.audioPath))
+                        Segmenter.segment(frames, SegmenterPrefs.load(context), session.durationMs).songs.size
+                    } catch (e: Exception) {
+                        Log.w("SessionsScreen", "Couldn't count songs for ${session.audioPath}", e)
+                        null
+                    }
+                }
+            }
+            when (val count = songCount) {
+                null -> "Songs found"
+                0 -> "No songs found"
+                1 -> "1 song found"
+                else -> "$count songs found"
+            }
+        }
+        else -> "Waiting to find songs"
+    }
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = if (session.analysisState == AnalysisState.FAILED) {
+            MaterialTheme.colorScheme.error
+        } else {
+            MaterialTheme.colorScheme.primary
+        },
+    )
 }
