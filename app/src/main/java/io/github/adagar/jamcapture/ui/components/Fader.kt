@@ -247,6 +247,7 @@ fun Fader(
                         val inset = FaderTrackInset.toPx()
                         val capTouchHalf = FaderCapTouchHalf.toPx()
                         var lastCapTapAt = 0L
+                        var lastMoveTapAt = 0L
 
                         fun usableWidth(): Float = (size.width - 2 * inset).coerceAtLeast(1f)
                         fun indexAtX(x: Float): Int =
@@ -275,11 +276,13 @@ fun Fader(
                                             lastCapTapAt = 0L
                                             setIndex(defaultIndex)
                                             currentOnFinished()
-                                        } else {
+                                        } else if (now - lastMoveTapAt > viewConfiguration.doubleTapTimeoutMillis) {
+                                            // A tap that just moved the cap here doesn't arm a double-tap.
                                             lastCapTapAt = now
                                         }
                                     } else {
                                         lastCapTapAt = 0L
+                                        lastMoveTapAt = up.uptimeMillis
                                         setIndex(indexAtX(down.position.x))
                                         currentOnFinished()
                                     }
@@ -295,8 +298,9 @@ fun Fader(
                                     }
                                 } finally {
                                     dragging = false
+                                    // Save even if the gesture was cancelled mid-drag.
+                                    currentOnFinished()
                                 }
-                                currentOnFinished()
                             }
                         }
                     }
@@ -417,7 +421,7 @@ private fun FaderStepKey(
             coroutineScope {
                 awaitEachGesture {
                     // Watch in the Initial pass without consuming, so the key still sees the press.
-                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     repeated[0] = false
                     val job = launch {
                         delay(FaderRepeatDelayMs)
@@ -430,6 +434,14 @@ private fun FaderStepKey(
                     try {
                         do {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
+                            // Stop repeating once the finger slides away or a scroll takes over,
+                            // so scrolling past a held key can't run a setting to its end.
+                            val change = event.changes.firstOrNull { it.id == down.id }
+                            val strayed = change == null || change.isConsumed ||
+                                (change.position - down.position).getDistance() > viewConfiguration.touchSlop ||
+                                change.position.x < 0f || change.position.y < 0f ||
+                                change.position.x > size.width || change.position.y > size.height
+                            if (strayed) job.cancel()
                         } while (event.changes.any { it.pressed })
                     } finally {
                         job.cancel()

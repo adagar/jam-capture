@@ -182,7 +182,7 @@ fun JamKey(
                 if (icon != null) {
                     Icon(
                         icon,
-                        contentDescription = if (label == null) description else null,
+                        contentDescription = null, // the key itself carries the description
                         tint = content,
                         modifier = Modifier.size(if (label == null) 24.dp else 20.dp),
                     )

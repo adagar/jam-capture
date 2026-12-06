@@ -115,7 +115,8 @@ fun SessionTimeline(
                     val tap = onTapTime
                     if (tap != null && songs.isNotEmpty()) {
                         customActions = songs.mapIndexed { i, song ->
-                            CustomAccessibilityAction("Play song ${i + 1}") {
+                            val verb = if (song == playingSegment) "Stop" else "Play"
+                            CustomAccessibilityAction("$verb song ${i + 1}") {
                                 tap(song.startMs)
                                 true
                             }
@@ -167,7 +168,7 @@ fun SessionTimeline(
                     val majorXs = ArrayList<Float>()
                     val labels = ArrayList<Pair<Float, TextLayoutResult>>()
                     if (totalMs > 0) {
-                        val endLabel = textMeasurer.measure(rulerLabel(totalMs), rulerStyle)
+                        val endLabel = textMeasurer.measure(rulerLabel(totalMs, totalMs), rulerStyle)
                         val endLeft = w - endLabel.size.width
                         val labelGap = 8.dp.toPx()
                         val pad = 3.dp.toPx()
@@ -177,7 +178,7 @@ fun SessionTimeline(
                             val x = t.toFloat() / totalMs * w
                             if (t % TimelineLabelMs == 0L) {
                                 majorXs += x
-                                val label = textMeasurer.measure(rulerLabel(t), rulerStyle)
+                                val label = textMeasurer.measure(rulerLabel(t, totalMs), rulerStyle)
                                 val left = x + pad
                                 val right = left + label.size.width
                                 if (left >= lastRight + labelGap && right + labelGap <= endLeft) {
@@ -362,10 +363,19 @@ fun SessionTimeline(
     }
 }
 
-/** H:MM for the ruler: `0:15`, `1:02`. */
-private fun rulerLabel(ms: Long): String {
-    val minutes = ms.coerceAtLeast(0) / 60_000
-    return String.format(Locale.US, "%d:%02d", minutes / 60, minutes % 60)
+/**
+ * A ruler label: H:MM (`0:15`, `1:02`) for sessions of an hour or more, M:SS (`15:00`, `0:42`)
+ * for shorter ones, so a short session's end isn't labelled `0:00`.
+ */
+private fun rulerLabel(ms: Long, totalMs: Long): String {
+    val clamped = ms.coerceAtLeast(0)
+    return if (totalMs >= 3_600_000L) {
+        val minutes = clamped / 60_000
+        String.format(Locale.US, "%d:%02d", minutes / 60, minutes % 60)
+    } else {
+        val seconds = clamped / 1000
+        String.format(Locale.US, "%d:%02d", seconds / 60, seconds % 60)
+    }
 }
 
 /** "Timeline, 1 hour 2 minutes, 5 songs. Song 1, 3:12 to 7:40. …" */

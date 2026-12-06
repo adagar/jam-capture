@@ -124,7 +124,12 @@ fun LedMeter(
     LaunchedEffect(hold) {
         while (true) {
             delay(PEAK_FALL_STEP_MS)
-            if (hold.index > latestPeak && SystemClock.uptimeMillis() - hold.heldAt >= PEAK_HOLD_MS) {
+            val now = SystemClock.uptimeMillis()
+            if (latestPeak >= hold.index) {
+                // Still at (or back up to) the held peak: keep holding from now.
+                hold.index = latestPeak
+                hold.heldAt = now
+            } else if (now - hold.heldAt >= PEAK_HOLD_MS) {
                 hold.index -= 1
             }
         }

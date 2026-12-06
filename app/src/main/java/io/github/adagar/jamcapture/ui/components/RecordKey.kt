@@ -62,7 +62,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 /** What the record key shows (DESIGN.md §3, Record key). */
 enum class RecordKeyState {
@@ -326,13 +325,15 @@ private class HoldToStop {
 
     private var job: Job? = null
 
-    /** Fills the ring from where it is now; ticks at each quarter, calls [onComplete] at the end. */
+    /** Fills the ring from empty over [HOLD_MS]; ticks at each quarter, calls [onComplete] at the end. */
     fun start(scope: CoroutineScope, haptics: Haptics, onComplete: () -> Unit) {
         job?.cancel()
         fired = false
         job = scope.launch {
-            var quarter = (progress.value * 4f).toInt()
-            val remaining = ((1f - progress.value) * HOLD_MS).roundToInt().coerceAtLeast(0)
+            // Every hold takes the full second, even if a previous one is still draining.
+            progress.snapTo(0f)
+            var quarter = 0
+            val remaining = HOLD_MS
             progress.animateTo(1f, tween(durationMillis = remaining, easing = LinearEasing)) {
                 val q = (value * 4f).toInt()
                 if (q > quarter) {
