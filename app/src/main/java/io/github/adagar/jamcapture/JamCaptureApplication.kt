@@ -2,6 +2,7 @@ package io.github.adagar.jamcapture
 
 import android.app.Application
 import android.util.Log
+import io.github.adagar.jamcapture.analysis.AnalysisScheduler
 import io.github.adagar.jamcapture.data.SessionStore
 import io.github.adagar.jamcapture.recording.RecorderState
 import io.github.adagar.jamcapture.recording.RecorderStatus
@@ -25,6 +26,9 @@ class JamCaptureApplication : Application() {
                 val what = if (recovered == 1) "an interrupted recording" else "$recovered interrupted recordings"
                 RecorderState.set(RecorderStatus.Idle("Recovered $what. Find it under Sessions."))
             }
+            // Queue analysis of any session that hasn't been analyzed yet (or failed, or was cut off).
+            runCatching { AnalysisScheduler.enqueuePending(this@JamCaptureApplication) }
+                .onFailure { Log.w("JamCapture", "Couldn't queue pending analysis", it) }
         }
     }
 }

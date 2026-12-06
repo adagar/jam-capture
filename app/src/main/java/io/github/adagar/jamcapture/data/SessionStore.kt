@@ -2,6 +2,8 @@ package io.github.adagar.jamcapture.data
 
 import android.content.Context
 import android.util.Log
+import io.github.adagar.jamcapture.analysis.AnalysisScheduler
+import io.github.adagar.jamcapture.analysis.featuresFileFor
 import io.github.adagar.jamcapture.recording.RecorderState
 import io.github.adagar.jamcapture.recording.RecordingFiles
 import io.github.adagar.jamcapture.recording.Remuxer
@@ -61,6 +63,12 @@ object SessionStore {
             )
             val id = dao.insert(session)
             if (audio != inProgress) inProgress.delete()
+            try {
+                AnalysisScheduler.enqueue(context, id)
+            } catch (e: Exception) {
+                // The session is saved; the next app start queues its analysis.
+                Log.w(TAG, "Couldn't queue analysis of session $id", e)
+            }
             session.copy(id = id)
         }
     }
@@ -79,7 +87,10 @@ object SessionStore {
     }
 
     suspend fun delete(context: Context, session: Session) = withContext(Dispatchers.IO) {
+        runCatching { AnalysisScheduler.cancel(context, session.id) }
+            .onFailure { Log.w(TAG, "Couldn't cancel analysis of session ${session.id}", it) }
         File(session.audioPath).delete()
+        featuresFileFor(session.audioPath).delete()
         AppDatabase.get(context).sessionDao().delete(session)
     }
 }
