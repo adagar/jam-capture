@@ -31,14 +31,14 @@ import io.github.adagar.jamcapture.ui.AppIcons
 import io.github.adagar.jamcapture.ui.RecordScreen
 import io.github.adagar.jamcapture.ui.SessionScreen
 import io.github.adagar.jamcapture.ui.SessionsScreen
-import io.github.adagar.jamcapture.ui.theme.JamCaptureTheme
+import io.github.adagar.jamcapture.ui.theme.JamTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            JamCaptureTheme {
+            JamTheme {
                 JamCaptureApp()
             }
         }
@@ -120,5 +120,5 @@ private fun ComingSoonScreen(title: String, description: String, modifier: Modif
 @Preview(showBackground = true)
 @Composable
 private fun JamCaptureAppPreview() {
-    JamCaptureTheme(dynamicColor = false) { JamCaptureApp() }
+    JamTheme { JamCaptureApp() }
 }

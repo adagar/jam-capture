@@ -8,3 +8,13 @@ YAMNet audio event classifier
   app/src/main/assets/yamnet_class_map.csv
   Copyright The TensorFlow Authors. Licensed under the Apache License, Version 2.0.
   https://github.com/tensorflow/models/tree/master/research/audioset/yamnet
+
+Doto (dot-matrix typeface, weight 900 instance)
+  app/src/main/res/font/doto_black.ttf
+  Copyright 2024 The Doto Project Authors. Licensed under the SIL Open Font License 1.1
+  (app/src/main/assets/licenses/doto-OFL.txt). https://github.com/oliverlalan/Doto
+
+IBM Plex Mono
+  app/src/main/res/font/plex_mono_regular.ttf, plex_mono_medium.ttf, plex_mono_semibold.ttf
+  Copyright IBM Corp. Licensed under the SIL Open Font License 1.1
+  (app/src/main/assets/licenses/ibm-plex-mono-OFL.txt). https://github.com/IBM/plex

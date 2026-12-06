@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The dark theme's ground, shown behind the app while it starts (dark is the default theme). -->
+    <color name="jam_ground_dark">#FF0C0C0C</color>
+</resources>

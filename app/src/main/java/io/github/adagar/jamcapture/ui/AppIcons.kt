@@ -1,59 +1,167 @@
 package io.github.adagar.jamcapture.ui
 
-import androidx.compose.material.icons.materialIcon
-import androidx.compose.material.icons.materialPath
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathBuilder
+import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.unit.dp
 
 /**
- * The few icons the app needs beyond the core Material set. Drawing them here
- * avoids the full extended icon library, which added ~40 MB to test builds.
+ * Every glyph the app uses (DESIGN.md §3, Icons): a 24dp grid with 2dp padding, 2dp strokes,
+ * square caps and mitred joins. Only the transport glyphs (record, stop, play) are filled.
+ * Tint them with Icon's tint as usual.
  */
 object AppIcons {
-    /** A filled record dot. */
+    /** Filled 14dp circle. */
     val Record: ImageVector by lazy {
-        materialIcon(name = "JamCapture.Record") {
-            materialPath {
-                moveTo(12f, 4f)
-                arcToRelative(8f, 8f, 0f, true, true, 0f, 16f)
-                arcToRelative(8f, 8f, 0f, true, true, 0f, -16f)
-                close()
-            }
-        }
+        filled("Jam.Record") { circle(12f, 12f, 7f) }
     }
 
-    /** A filled square (not in the core Material icon set). */
+    /** Filled 12dp square. */
     val Stop: ImageVector by lazy {
-        materialIcon(name = "JamCapture.Stop") {
-            materialPath {
-                moveTo(6f, 6f); horizontalLineToRelative(12f); verticalLineToRelative(12f); horizontalLineToRelative(-12f); close()
-            }
-        }
+        filled("Jam.Stop") { moveTo(6f, 6f); lineTo(18f, 6f); lineTo(18f, 18f); lineTo(6f, 18f); close() }
     }
 
-    /** Three bars of different lengths, like a session timeline. */
+    /** Filled right-pointing triangle. */
+    val Play: ImageVector by lazy {
+        filled("Jam.Play") { moveTo(7f, 5f); lineTo(19f, 12f); lineTo(7f, 19f); close() }
+    }
+
+    /** Three bars of different lengths (a session's songs). */
     val Sessions: ImageVector by lazy {
-        materialIcon(name = "JamCapture.Sessions") {
-            materialPath {
-                moveTo(3f, 5f); horizontalLineToRelative(12f); verticalLineToRelative(3f); horizontalLineToRelative(-12f); close()
-                moveTo(3f, 10.5f); horizontalLineToRelative(18f); verticalLineToRelative(3f); horizontalLineToRelative(-18f); close()
-                moveTo(3f, 16f); horizontalLineToRelative(9f); verticalLineToRelative(3f); horizontalLineToRelative(-9f); close()
-            }
+        stroked("Jam.Sessions") {
+            moveTo(4f, 6f); lineTo(19f, 6f)
+            moveTo(4f, 12f); lineTo(13f, 12f)
+            moveTo(4f, 18f); lineTo(16f, 18f)
         }
     }
 
-    /** A music note. */
+    /** A note: circle head, stem and square flag. */
     val Songs: ImageVector by lazy {
-        materialIcon(name = "JamCapture.Songs") {
-            materialPath {
-                // Stem and flag.
-                moveTo(10f, 4f); horizontalLineToRelative(9f); verticalLineToRelative(4f); horizontalLineToRelative(-7f)
-                verticalLineToRelative(9f); horizontalLineToRelative(-2f); close()
-                // Note head.
-                moveTo(8f, 14f)
-                arcToRelative(3.5f, 3.5f, 0f, true, true, 0f, 7f)
-                arcToRelative(3.5f, 3.5f, 0f, true, true, 0f, -7f)
+        stroked("Jam.Songs") {
+            circle(8f, 17f, 3f)
+            moveTo(11f, 17f); lineTo(11f, 4f); lineTo(18f, 4f); lineTo(18f, 8f); lineTo(11f, 8f)
+        }
+    }
+
+    /** A box open at the top right, with an arrow leaving it. */
+    val Share: ImageVector by lazy {
+        stroked("Jam.Share") {
+            moveTo(14f, 4f); lineTo(20f, 4f); lineTo(20f, 10f)
+            moveTo(20f, 4f); lineTo(11f, 13f)
+            moveTo(17f, 14f); lineTo(17f, 20f); lineTo(4f, 20f); lineTo(4f, 7f); lineTo(10f, 7f)
+        }
+    }
+
+    /** A 270° arc with an arrowhead: run the analysis again. */
+    val Reanalyze: ImageVector by lazy {
+        stroked("Jam.Reanalyze") {
+            moveTo(12f, 5f)
+            arcTo(7f, 7f, 0f, isMoreThanHalf = true, isPositiveArc = false, x1 = 19f, y1 = 12f)
+            moveTo(16f, 15f); lineTo(19f, 12f); lineTo(22f, 15f)
+        }
+    }
+
+    /** Arrow pointing left. */
+    val Back: ImageVector by lazy {
+        stroked("Jam.Back") {
+            moveTo(20f, 12f); lineTo(5f, 12f)
+            moveTo(11f, 6f); lineTo(5f, 12f); lineTo(11f, 18f)
+        }
+    }
+
+    /** A square with an X inside. */
+    val Delete: ImageVector by lazy {
+        stroked("Jam.Delete") {
+            moveTo(5f, 5f); lineTo(19f, 5f); lineTo(19f, 19f); lineTo(5f, 19f); close()
+            moveTo(9f, 9f); lineTo(15f, 15f)
+            moveTo(15f, 9f); lineTo(9f, 15f)
+        }
+    }
+
+    /** A line with chevrons pointing away from it. */
+    val Split: ImageVector by lazy {
+        stroked("Jam.Split") {
+            moveTo(12f, 4f); lineTo(12f, 20f)
+            moveTo(8f, 8f); lineTo(4f, 12f); lineTo(8f, 16f)
+            moveTo(16f, 8f); lineTo(20f, 12f); lineTo(16f, 16f)
+        }
+    }
+
+    /** A line with chevrons pointing into it. */
+    val Merge: ImageVector by lazy {
+        stroked("Jam.Merge") {
+            moveTo(12f, 4f); lineTo(12f, 20f)
+            moveTo(4f, 8f); lineTo(8f, 12f); lineTo(4f, 16f)
+            moveTo(20f, 8f); lineTo(16f, 12f); lineTo(20f, 16f)
+        }
+    }
+
+    /** Plus. */
+    val Add: ImageVector by lazy {
+        stroked("Jam.Add") {
+            moveTo(12f, 5f); lineTo(12f, 19f)
+            moveTo(5f, 12f); lineTo(19f, 12f)
+        }
+    }
+
+    /** Minus (fader decrease key). */
+    val Minus: ImageVector by lazy {
+        stroked("Jam.Minus") { moveTo(5f, 12f); lineTo(19f, 12f) }
+    }
+
+    /** Chevron down: show more. */
+    val Expand: ImageVector by lazy {
+        stroked("Jam.Expand") { moveTo(6f, 9f); lineTo(12f, 15f); lineTo(18f, 9f) }
+    }
+
+    /** Chevron up: show less. */
+    val Collapse: ImageVector by lazy {
+        stroked("Jam.Collapse") { moveTo(6f, 15f); lineTo(12f, 9f); lineTo(18f, 15f) }
+    }
+
+    /** A circle with its left half filled: the theme key. */
+    val Theme: ImageVector by lazy {
+        builder("Jam.Theme")
+            .path(stroke = SolidColor(Color.Black), strokeLineWidth = 2f, strokeLineCap = StrokeCap.Square,
+                strokeLineJoin = StrokeJoin.Miter) { circle(12f, 12f, 8f) }
+            .path(fill = SolidColor(Color.Black)) {
+                moveTo(12f, 4f)
+                arcTo(8f, 8f, 0f, isMoreThanHalf = false, isPositiveArc = false, x1 = 12f, y1 = 20f)
                 close()
             }
-        }
+            .build()
+    }
+
+    private fun builder(name: String) = ImageVector.Builder(
+        name = name,
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    )
+
+    private fun stroked(name: String, block: PathBuilder.() -> Unit): ImageVector =
+        builder(name)
+            .path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Square,
+                strokeLineJoin = StrokeJoin.Miter,
+                pathBuilder = block,
+            )
+            .build()
+
+    private fun filled(name: String, block: PathBuilder.() -> Unit): ImageVector =
+        builder(name).path(fill = SolidColor(Color.Black), pathBuilder = block).build()
+
+    private fun PathBuilder.circle(cx: Float, cy: Float, r: Float) {
+        moveTo(cx - r, cy)
+        arcTo(r, r, 0f, isMoreThanHalf = true, isPositiveArc = true, x1 = cx + r, y1 = cy)
+        arcTo(r, r, 0f, isMoreThanHalf = true, isPositiveArc = true, x1 = cx - r, y1 = cy)
+        close()
     }
 }
