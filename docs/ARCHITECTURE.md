@@ -10,7 +10,7 @@ One native Android app, with everything on the phone and no server.
 
 | Piece | Choice |
 | --- | --- |
-| UI | Kotlin, Jetpack Compose, Material 3 (minSdk 29) |
+| UI | Kotlin, Jetpack Compose with a custom design system over Material 3 (minSdk 29); see [DESIGN.md](DESIGN.md) |
 | Recording | Foreground service (`microphone` type), `AudioRecord` → `MediaCodec` AAC → `MediaMuxer` `.m4a`, mono 48 kHz ~128 kbps (about 58 MB/hour) |
 | Analysis | `WorkManager` job after recording: per-frame loudness + YAMNet music/speech probabilities (LiteRT/TFLite, ~4 MB model) |
 | Segmentation | Pure Kotlin `analysis-core` build (included into the app), unit tested on the JVM |
@@ -81,7 +81,7 @@ Suggestions aren't stored; they're recomputed from the per-frame numbers and the
 1. ✅ **Skeleton + CI:** Gradle project, placeholder Compose app, Actions workflow producing an APK.
 2. ✅ **Recording:** foreground service, crash-safe AAC file, level meter with clipping warning, sessions list with playback and delete, permissions.
 3. ✅ **Finding songs:** YAMNet analysis job, saved per-frame features, `analysis-core` with tests, a session screen with a timeline, suggested songs you can play, and sensitivity sliders.
-4. **Restyle, inspired by Teenage Engineering apps:** an original look in that spirit: high-contrast monochrome, one bright accent, monospaced or pixel type, a visible grid, hardware-like controls (knobs or faders), big numeric readouts. Theme and shared components first, then the existing screens.
+4. ✅ **Restyle:** an original recorder-panel look ([DESIGN.md](DESIGN.md)): dark by default, one amber signal colour, a colour and pattern per song, dot-matrix readouts (Doto) and IBM Plex Mono, hardware-style keys, hold to stop, an LED meter, faders, song pads and pictograms. Shared components live in `ui/components/`, tokens in `ui/theme/`.
 5. **Better recording view:** three changes to the Record screen, built in the new style.
    - **Marker button:** tap it any time between songs: right after one ends, during the talking, or just before the next starts. Each tap saves the time right away, so markers survive a crash just like the audio. The button is also in the recording notification, so it works from the lock screen. The segmenter treats a marker as a hint that there's a boundary nearby. It never merges two sections across a marker. If a marker falls inside one long section (a segue, or talking over noodling), it splits that section at the lowest song-likeness point within ±20 s of the marker. Markers show on the session timeline.
    - **Input sensitivity knob:** turn it down so loud talking doesn't reach the red. It has to be real gain, applied to the samples before they're encoded and metered, not just a meter display setting: the red currently means a sample peak above −1 dBFS in the recorded 16-bit audio, so if talking gets there, the recording itself may be clipping. Digital gain can't repair samples that were already clipped, so first check whether capturing in `ENCODING_PCM_FLOAT` gives headroom above 0 dBFS on the Pixel 8 (the gain would then scale that back down before converting to 16-bit), and compare the `UNPROCESSED` and `MIC` sources. Save the setting per session so analysis can account for it.
