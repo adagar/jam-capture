@@ -26,7 +26,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -184,7 +183,7 @@ private fun RecordingContent(status: RecorderStatus.Recording, onStop: () -> Uni
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     OutlinedButton(onClick = { confirmStop = true }) {
-        Icon(Icons.Filled.Stop, contentDescription = null)
+        Icon(AppIcons.Stop, contentDescription = null)
         Spacer(Modifier.width(8.dp))
         Text("Stop & save")
     }

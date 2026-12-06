@@ -12,3 +12,6 @@
 .cxx/
 *.apk
 *.aab
+
+# Agent worktrees
+/.claude/worktrees/

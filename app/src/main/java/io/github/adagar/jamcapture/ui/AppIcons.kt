@@ -21,6 +21,15 @@ object AppIcons {
         }
     }
 
+    /** A filled square (not in the core Material icon set). */
+    val Stop: ImageVector by lazy {
+        materialIcon(name = "JamCapture.Stop") {
+            materialPath {
+                moveTo(6f, 6f); horizontalLineToRelative(12f); verticalLineToRelative(12f); horizontalLineToRelative(-12f); close()
+            }
+        }
+    }
+
     /** Three bars of different lengths, like a session timeline. */
     val Sessions: ImageVector by lazy {
         materialIcon(name = "JamCapture.Sessions") {
