@@ -408,10 +408,18 @@ enum class ThemeMode { DARK, LIGHT, SYSTEM }   // saved in SharedPreferences, de
 - **Orange stays**, shifted toward yellow (`#FF9500` / `#FFA21A`) so it's clearly not the record red.
 - Session naming stays as designed (`SESSION 07`, by date order) until the owner says otherwise.
 
-**Second reference: Pocket Operator for Pixel.** The owner's "Pixel Operator" meant this app (Teenage Engineering with Google, 2022, a video-sampling groovebox for Pixel phones), not the font. It couldn't be opened from the design session, so this is from published reviews only. They describe a 4x4 grid of pads, unlabelled buttons with a playful, esoteric feel, and playful combinations of colours, shapes and symbols (compared to the Eameses), with the video at the top of the screen. What we take from it, without copying its screens or graphics:
-- **Pads.** Where there's a grid of things to trigger, use square pads, not list rows: the song library's takes and the slice editor's songs can be shown as a pad grid (each pad numbered, lit `signal` while playing). Lists stay for sessions.
-- **Shapes as characters.** A small set of plain geometric marks (circle, square, triangle, half circle) as recurring "characters": the empty states and the idle record screen can use a large arrangement of them instead of an illustration, drawn in `ink`, `rule` and one `signal` shape.
-- **Fewer words where the shape says it.** Transport keys (record, stop, play) can drop their legends where the glyph is unambiguous, but every key keeps its content description, and editing keys keep their labels (our users are mid-rehearsal, not exploring).
-- **Not taken:** a multi-colour palette. One signal colour stays, for at-a-glance reading across a room.
+**Second reference: Pocket Operator for Pixel.** The owner's "Pixel Operator" meant this app (Teenage Engineering with Google, 2022), not the font. Notes from four screenshots the owner shared (home, project list, pads, XY pad):
+- Warm paper ground (about `#E8E4DE`) with a faint print texture; deep navy rather than black for text and selected keys.
+- A muted mid-century palette, one colour per thing rather than one signal: burgundy, rust, steel blue, ochre, forest green, navy. Each toolbar function has its own colour.
+- Patterns as identity: diagonal hatching, vertical stripes, brick, dot grid and ruled lines fill the XY regions; hatched bars mark a project as `LOADED`.
+- Large panels and pads with big rounded corners (about 24dp); a 4x4 pad grid ruled with thin black lines, each pad numbered in its bottom-right corner.
+- Big flat pictograms built from circles, triangles and bars (movie camera, film reel, transistor symbols, target rings) instead of line icons.
+- A thin geometric caps sans, not monospace, with distinctive geometric numerals; few words, lots of space.
+- Inactive things fade to translucent; a numbered segmented selector (`1 2 3 4`) with the chosen one filled navy; the selected tab is underlined with a thick colour bar (like our nav bar).
 
-These are proposals for the owner to confirm against the real app (screenshots welcome); the token and component specs above don't depend on them.
+**Candidate adoptions** (pending the owner's pick; the specs above stand until then):
+1. **Song colours and patterns.** Give each named song a fixed colour and pattern from a muted palette, used on its timeline block, its pad and its library page, so a song looks the same in every session. Signal amber stays for state only (live, selected, playing). Needs lifted variants for the dark theme.
+2. **Warmer light theme.** Paper ground and navy ink in light mode; dark mode unchanged.
+3. **Pads.** Songs on the session screen (and takes in the library) as a pad grid, numbered bottom-right, alongside or instead of rows.
+4. **Pictograms.** One large flat pictogram per empty or idle state (the idle record screen, no sessions, no songs), built from plain shapes.
+5. **Rounder panels.** Raise panel and pad radii from 0/4dp to about 16dp; keys stay 4dp.
