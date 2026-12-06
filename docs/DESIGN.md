@@ -55,7 +55,7 @@ All colours come from `JamColors`. There is no dynamic colour (Material You is t
 | `tlThreshold` | `ink` at 70%, 1dp, dashed 4dp/4dp | With a `THR 30` tag at the right end |
 | `tlPlayhead` | `ink`, 2dp, with an 8dp downward triangle at the top | Ink, not orange, so it stays visible over a song block. It stops at the song lane so lane numbers stay readable |
 
-**Song palette.** Each song gets one of six slots: a muted colour plus a pattern, so songs can be told apart by colour *or* by pattern. The slot follows the song everywhere: its timeline block, its pad, its library page. Until songs can be named (milestone 6), a session's suggested songs take slots in order (song 01 → slot 1, song 07 → slot 1 again). Once named, a `Song` stores its slot, picked as the least-used slot when it's created, so "Velvet Morning" looks the same in every session.
+**Song palette.** Each song gets one of six slots: a muted colour plus a pattern, so songs can be told apart by colour *or* by pattern. The slot follows the song everywhere: its timeline block, its pad, its library page. Until songs can be named (milestone 6, the slice editor), a session's suggested songs take slots in order (song 01 → slot 1, song 07 → slot 1 again). Once named, a `Song` stores its slot, picked as the least-used slot when it's created, so "Velvet Morning" looks the same in every session.
 
 | Slot | Name | Light | Dark | Pattern (drawn in `songPattern`) |
 | --- | --- | --- | --- | --- |
@@ -175,7 +175,7 @@ Songs on the session screen (and later takes in the library) are a **grid of pad
 States:
 - **Idle:** as above. Tap plays the song from its start.
 - **Playing:** a 3dp `signal` outline outside a 1dp `ground` gap; a 28dp `ground` disc centred in the colour zone holds a stop glyph in `ink`; the strip shows playback progress as a 3dp `signal` bar along its top edge. Tap stops.
-- **Selected** (long-press, used by the editor in milestone 5): 2dp `ink` outline, no glyph.
+- **Selected** (long-press, used by the slice editor in milestone 6): 2dp `ink` outline, no glyph.
 - **Pressed:** colour zone darkens by the `songPattern` overlay at full opacity for 50ms.
 Under the grid, a **detail strip** for the playing (or last played) song: `SONG 02` (`label`), `12:04 – 16:51` (`caption`) and a play/stop `KeySize.S` key, so start and end times are still visible.
 Short bits get the same pad, smaller (5 columns), with a grey-hatched colour zone, inside the collapsible `SHORT BITS` section.
@@ -336,7 +336,7 @@ Wireframes are 40 characters wide (one character ≈ 9dp). `[ ]` = key, `( )` = 
 - Re-analyze and share CSV move out of the overflow menu into the top bar (their labels are in the content descriptions and shown on long press).
 - Fader steps and ranges stay as in `SegmenterSettings` (threshold 5–90% step 1, gap 2–30s step 1, min song 0:20–5:00 step 5s, pad 0–10s step 0.5).
 
-### Slice editor (next milestone, sketch)
+### Slice editor (milestone 6, sketch)
 
 ```
  [←] SESSION 07 · EDIT              [SAVE]
@@ -360,7 +360,7 @@ Wireframes are 40 characters wide (one character ≈ 9dp). `[ ]` = key, `( )` = 
 - Split at the playhead; merge the selected song with the next; add creates a 30s block at the playhead.
 - Saved slices get a solid `ink` outline in the lane and a small `T` tag.
 
-### Song library (later milestone, sketch)
+### Song library (milestone 7, sketch)
 
 ```
  SONGS                               14
@@ -441,7 +441,7 @@ enum class ThemeMode { DARK, LIGHT, SYSTEM }   // saved in SharedPreferences, de
 4. Sessions list: `JamRow` variant, status chip, theme key and the tape-reel pictogram.
 5. Session screen: `SessionTimeline` restyle with song slots, `PadGrid`/`SongPad` and the detail strip, `DotProgress`, then `Fader` replacing the sliders.
 6. Notification icon, launcher icon check, haptics pass, TalkBack pass, font-scale and reduced-motion checks, screenshots for the README.
-`Knob` and the slice editor layout are built in milestone 5 on top of these.
+`Knob` and the slice editor layout are built in milestone 6 on top of these. Milestone 5 (a better recording view, see ARCHITECTURE.md) reuses them: the input sensitivity knob is a `Knob`, and the marker button is a `JamKey`.
 
 ## 7. Decisions and the second reference
 
