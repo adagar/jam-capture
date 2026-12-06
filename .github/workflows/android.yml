@@ -54,14 +54,19 @@ jobs:
           apk="jam-capture-build-$RUN.apk"
           cp app/build/outputs/apk/debug/app-debug.apk "$apk"
           {
-            echo "Test build $RUN: $(git log -1 --format=%s)"
+            echo "Test build $RUN (version 0.1.$RUN): $(git log -1 --format=%s)"
             echo
             echo "**To install on your phone:** tap \`$apk\` below, then open it. The first time, Android asks you to allow installs from your browser."
             echo
             echo "It installs over earlier test builds and keeps your recordings."
+            echo
+            echo "# What to look for"
+            echo
+            # The first "## " section of TESTING.md: what's new in the latest milestone.
+            awk '/^## /{n++} n==1' TESTING.md
           } > notes.md
           gh release create "build-$RUN" "$apk" \
             --target "$GITHUB_SHA" \
-            --title "Test build $RUN" \
+            --title "Test build $RUN (0.1.$RUN)" \
             --notes-file notes.md \
             --latest

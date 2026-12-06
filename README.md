@@ -13,7 +13,9 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it works and the roadma
 
 ## Status
 
-Milestone 3 of 6: **the app finds the songs.** Record a session with the screen off; when you stop, the app analyzes it in the background (a notification shows progress) and suggests where each song is. Open a session to see a timeline of the whole recording, play each suggested song, and adjust the sensitivity sliders. Next: a restyle, then editing and saving slices, then a song library for comparing takes over time.
+Milestone 3 of 7: **the app finds the songs.** Record a session with the screen off; when you stop, the app analyzes it in the background (a notification shows progress) and suggests where each song is. Open a session to see a timeline of the whole recording, play each suggested song, and adjust the sensitivity sliders. Next: a restyle, then a better recording view (a between-songs marker button, an input sensitivity knob, a smooth waveform), then editing and saving slices, then a song library for comparing takes over time.
+
+[TESTING.md](TESTING.md) lists what to look for in each test build. App Info on the phone shows the build as version `0.1.<build number>`.
 
 Recordings are stored in the app's own storage, about 58 MB per hour. They're deleted if you uninstall the app, but kept when you install a newer test build over it.
 

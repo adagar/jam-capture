@@ -15,7 +15,7 @@ android {
         targetSdk = 35
         // CI sets this from the run number so every build installs as an upgrade.
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
-        versionName = "0.1.0"
+        versionName = "0.1.$versionCode"
 
         ndk {
             // Phones are ARM. Leaving out the x86 copies of LiteRT's native library keeps
