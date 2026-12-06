@@ -181,7 +181,11 @@ private fun SessionContent(session: Session, onBack: () -> Unit, modifier: Modif
     val frames = (framesLoad as? FramesLoad.Loaded)?.frames
 
     var settings by remember { mutableStateOf(SegmenterPrefs.load(context)) }
+    // The frames cover the audio actually decoded. A session saved as raw .aac only has a
+    // size-based duration estimate (about 2% long), so trust the frames when they're shorter.
     val totalMs = when {
+        frames != null && session.durationMs > 0 ->
+            minOf(session.durationMs, frames.size * AnalysisConstants.FRAME_MS)
         session.durationMs > 0 -> session.durationMs
         frames != null -> frames.size * AnalysisConstants.FRAME_MS
         else -> 0L
@@ -816,6 +820,10 @@ private class RegionPlayer(private val audioPath: String) {
         private set
 
     private var player: MediaPlayer? = null
+    private var prepared = false
+
+    /** Slice to start once the player finishes preparing (prepare runs off the main thread). */
+    private var pending: Segment? = null
     private var seekStartedAt = 0L
     private var seeking = false
 
@@ -830,12 +838,9 @@ private class RegionPlayer(private val audioPath: String) {
     fun play(segment: Segment): Boolean {
         return try {
             val mp = player ?: createPlayer()
-            seeking = true
-            seekStartedAt = SystemClock.uptimeMillis()
-            mp.seekTo(segment.startMs, MediaPlayer.SEEK_CLOSEST)
-            mp.start()
             positionMs = segment.startMs
             playing = segment
+            if (prepared) startAt(mp, segment) else pending = segment
             true
         } catch (e: Exception) {
             Log.w(TAG, "Couldn't play $audioPath", e)
@@ -844,10 +849,32 @@ private class RegionPlayer(private val audioPath: String) {
         }
     }
 
+    private fun startAt(mp: MediaPlayer, segment: Segment) {
+        pending = null
+        seeking = true
+        seekStartedAt = SystemClock.uptimeMillis()
+        mp.seekTo(segment.startMs, MediaPlayer.SEEK_CLOSEST)
+        mp.start()
+    }
+
+    /** Creates the player and starts preparing it in the background; [play] resumes once it's ready. */
     private fun createPlayer(): MediaPlayer {
         val mp = MediaPlayer()
         try {
             mp.setDataSource(audioPath)
+            mp.setOnPreparedListener { readyPlayer ->
+                if (player !== readyPlayer) return@setOnPreparedListener // released meanwhile
+                prepared = true
+                val next = pending
+                if (next != null && playing != null) {
+                    try {
+                        startAt(readyPlayer, next)
+                    } catch (e: IllegalStateException) {
+                        Log.w(TAG, "Couldn't start $audioPath", e)
+                        this@RegionPlayer.release()
+                    }
+                }
+            }
             mp.setOnSeekCompleteListener { seeking = false }
             mp.setOnCompletionListener { this@RegionPlayer.stop() }
             mp.setOnErrorListener { _, what, extra ->
@@ -855,7 +882,8 @@ private class RegionPlayer(private val audioPath: String) {
                 this@RegionPlayer.release()
                 true
             }
-            mp.prepare()
+            prepared = false
+            mp.prepareAsync()
         } catch (e: Exception) {
             mp.release()
             throw e
@@ -868,6 +896,7 @@ private class RegionPlayer(private val audioPath: String) {
     fun poll(): Long? {
         val mp = player ?: return null
         if (playing == null) return null
+        if (!prepared) return positionMs // still loading
         // Right after a seek the reported position can still be the old one.
         if (seeking && SystemClock.uptimeMillis() - seekStartedAt < 1_000L) return positionMs
         return try {
@@ -882,16 +911,19 @@ private class RegionPlayer(private val audioPath: String) {
     fun stop() {
         try {
             val mp = player
-            if (mp != null && mp.isPlaying) mp.pause()
+            if (mp != null && prepared && mp.isPlaying) mp.pause()
         } catch (e: IllegalStateException) {
             release()
         }
+        pending = null
         playing = null
     }
 
     fun release() {
         val mp = player
         player = null
+        prepared = false
+        pending = null
         playing = null
         seeking = false
         try {

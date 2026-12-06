@@ -13,7 +13,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it works and the roadma
 
 ## Status
 
-Milestone 2 of 5: **recording works.** You can record a full session with the screen off, watch a level meter while you set up, and play sessions back. Slicing into songs comes in milestones 3 and 4.
+Milestone 3 of 6: **the app finds the songs.** Record a session with the screen off; when you stop, the app analyzes it in the background (a notification shows progress) and suggests where each song is. Open a session to see a timeline of the whole recording, play each suggested song, and adjust the sensitivity sliders. Next: a restyle, then editing and saving slices, then a song library for comparing takes over time.
 
 Recordings are stored in the app's own storage, about 58 MB per hour. They're deleted if you uninstall the app, but kept when you install a newer test build over it.
 

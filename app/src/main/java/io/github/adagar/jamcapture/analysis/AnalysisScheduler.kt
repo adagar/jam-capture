@@ -60,14 +60,17 @@ object AnalysisScheduler {
     }
 
     /**
-     * Queues every session that still needs analysis: state PENDING or FAILED, or RUNNING
-     * left over from a process that died mid-analysis. Called at app start.
+     * Queues every session that still needs analysis: state PENDING, or RUNNING left over
+     * from a process that died mid-analysis. Called at every process start (including ones
+     * WorkManager starts), so FAILED sessions are deliberately left out: a failure that
+     * repeats would otherwise re-run a full hour of analysis each time. The user retries
+     * those from the session screen.
      */
     suspend fun enqueuePending(context: Context) {
         val app = context.applicationContext
         val sessions = withContext(Dispatchers.IO) {
             AppDatabase.get(app).sessionDao().withAnalysisState(
-                listOf(AnalysisState.PENDING, AnalysisState.FAILED, AnalysisState.RUNNING),
+                listOf(AnalysisState.PENDING, AnalysisState.RUNNING),
             )
         }
         // KEEP leaves jobs that are still queued or running alone, so nothing runs twice.

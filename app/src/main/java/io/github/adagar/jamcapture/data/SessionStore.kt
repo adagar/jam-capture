@@ -75,9 +75,14 @@ object SessionStore {
 
     /** Saves any recording that was cut off by a crash or the system. Returns how many were recovered. */
     suspend fun recoverInterrupted(context: Context): Int {
+        // A session whose repackaging failed keeps its raw .aac as its audio. That file is
+        // saved, not interrupted, and must never be touched by recovery.
+        val savedAudio = withContext(Dispatchers.IO) {
+            AppDatabase.get(context).sessionDao().audioPaths().map { File(it).absoluteFile }.toSet()
+        }
         var recovered = 0
         for (file in RecordingFiles.interrupted(context)) {
-            if (file == RecorderState.activeFile) continue
+            if (file == RecorderState.activeFile || file.absoluteFile in savedAudio) continue
             val startedAt = RecordingFiles.startedAtFromName(file.name) ?: file.lastModified()
             val result = runCatching { finalizeRecording(context, file, startedAt, "Recovered") }
             result.exceptionOrNull()?.let { Log.w(TAG, "Recovery failed for ${file.name}", it) }

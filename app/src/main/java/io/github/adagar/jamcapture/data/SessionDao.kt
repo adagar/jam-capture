@@ -17,6 +17,9 @@ interface SessionDao {
     @Query("SELECT * FROM sessions WHERE id = :id")
     suspend fun get(id: Long): Session?
 
+    @Query("SELECT audioPath FROM sessions")
+    suspend fun audioPaths(): List<String>
+
     @Query("SELECT COUNT(*) FROM sessions WHERE startedAt = :startedAt")
     suspend fun countStartedAt(startedAt: Long): Int
 

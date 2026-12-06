@@ -28,6 +28,12 @@ class AudioDecoder private constructor(
         const val EXPECTED_SAMPLE_RATE = 48_000
         private const val TIMEOUT_US = 10_000L
 
+        /**
+         * Once all input is queued, this many empty polls in a row (~2 s) count as the end of
+         * the stream, in case a codec never returns its end-of-stream buffer.
+         */
+        private const val MAX_IDLE_POLLS_AFTER_INPUT = 200
+
         /** Opens [file] and starts a decoder for its first audio track. */
         @Throws(IOException::class)
         fun open(file: File): AudioDecoder {
@@ -78,6 +84,7 @@ class AudioDecoder private constructor(
     private val info = MediaCodec.BufferInfo()
     private var inputDone = false
     private var outputDone = false
+    private var idlePollsAfterInput = 0
     private var formatChecked = false
     private var released = false
 
@@ -114,6 +121,11 @@ class AudioDecoder private constructor(
         }
 
         val outIndex = codec.dequeueOutputBuffer(info, TIMEOUT_US)
+        if (outIndex == MediaCodec.INFO_TRY_AGAIN_LATER) {
+            if (inputDone && ++idlePollsAfterInput >= MAX_IDLE_POLLS_AFTER_INPUT) outputDone = true
+        } else {
+            idlePollsAfterInput = 0
+        }
         if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
             applyOutputFormat(codec.outputFormat)
         } else if (outIndex >= 0) {

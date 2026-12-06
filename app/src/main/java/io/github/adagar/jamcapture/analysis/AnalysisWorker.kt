@@ -63,12 +63,17 @@ class AnalysisWorker(
             return Result.failure()
         }
         val dao = AppDatabase.get(applicationContext).sessionDao()
-        return analysisLock.withLock { analyzeSession(dao, id) }
+        // Go foreground right away, before waiting for another session's analysis to finish.
+        // Jobs usually start while the app is in the foreground, when that's allowed; asking
+        // only after the wait would often be refused on Android 12+ and leave the job subject
+        // to the 10-minute limit for background work.
+        val inForeground = tryShowForeground(id, 0, waiting = analysisLock.isLocked)
+        return analysisLock.withLock { analyzeSession(dao, id, inForeground) }
     }
 
-    override suspend fun getForegroundInfo(): ForegroundInfo = createForegroundInfo(sessionId, 0)
+    override suspend fun getForegroundInfo(): ForegroundInfo = createForegroundInfo(sessionId, 0, waiting = false)
 
-    private suspend fun analyzeSession(dao: SessionDao, id: Long): Result {
+    private suspend fun analyzeSession(dao: SessionDao, id: Long, inForeground: Boolean): Result {
         val session = dao.get(id) ?: return Result.success() // deleted; nothing to do
         if (!File(session.audioPath).isFile) {
             Log.w(TAG, "Audio for session $id is missing: ${session.audioPath}")
@@ -76,11 +81,10 @@ class AnalysisWorker(
             return Result.failure()
         }
 
-        dao.setAnalysisState(id, AnalysisState.RUNNING)
-        setProgress(workDataOf(KEY_PROGRESS to 0))
-        val inForeground = tryShowForeground(id, 0)
-
         return try {
+            dao.setAnalysisState(id, AnalysisState.RUNNING)
+            setProgress(workDataOf(KEY_PROGRESS to 0))
+            if (inForeground) tryShowForeground(id, 0, waiting = false)
             val started = System.currentTimeMillis()
             val frameCount = withContext(Dispatchers.Default) { analyze(dao, session, inForeground) }
             Log.i(TAG, "Analyzed session $id: $frameCount frames in ${System.currentTimeMillis() - started} ms")
@@ -94,7 +98,13 @@ class AnalysisWorker(
         } catch (e: CancellationException) {
             // Stopped by the system or replaced/cancelled by the app. Leave it pending so it's
             // picked up again (WorkManager retries stopped work; app start re-queues it too).
-            withContext(NonCancellable) { setStateQuietly(dao, id, AnalysisState.PENDING) }
+            // If it was cancelled because the session was deleted, a features file written
+            // just before the cancel arrived must not be left behind.
+            withContext(NonCancellable) {
+                val stillExists = runCatching { dao.get(id) != null }.getOrDefault(true)
+                if (stillExists) setStateQuietly(dao, id, AnalysisState.PENDING)
+                else featuresFileFor(session.audioPath).delete()
+            }
             throw e
         } catch (e: Exception) {
             if (isStopped) {
@@ -152,7 +162,7 @@ class AnalysisWorker(
                         }
                         if (inForeground && percent - notifiedPercent >= NOTIFY_EVERY_PERCENT) {
                             notifiedPercent = percent
-                            tryShowForeground(session.id, percent)
+                            tryShowForeground(session.id, percent, waiting = false)
                         }
                     }
                 }
@@ -167,9 +177,9 @@ class AnalysisWorker(
     }
 
     /** Shows or updates the foreground notification. Returns false if the system refused. */
-    private suspend fun tryShowForeground(id: Long, percent: Int): Boolean =
+    private suspend fun tryShowForeground(id: Long, percent: Int, waiting: Boolean): Boolean =
         try {
-            setForeground(createForegroundInfo(id, percent))
+            setForeground(createForegroundInfo(id, percent, waiting))
             true
         } catch (e: CancellationException) {
             throw e
@@ -187,16 +197,16 @@ class AnalysisWorker(
         }
     }
 
-    private fun createForegroundInfo(id: Long, percent: Int): ForegroundInfo {
+    private fun createForegroundInfo(id: Long, percent: Int, waiting: Boolean): ForegroundInfo {
         val notificationId = NOTIFICATION_ID_BASE + (id.coerceAtLeast(0L) % 100_000L).toInt()
         return ForegroundInfo(
             notificationId,
-            buildNotification(percent),
+            buildNotification(percent, waiting),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
         )
     }
 
-    private fun buildNotification(percent: Int): Notification {
+    private fun buildNotification(percent: Int, waiting: Boolean): Notification {
         val context = applicationContext
         ensureChannel(context)
         val openApp = PendingIntent.getActivity(
@@ -209,7 +219,13 @@ class AnalysisWorker(
         return NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_record)
             .setContentTitle("Finding songs")
-            .setContentText(if (percent > 0) "Analyzing a jam session: $percent%" else "Analyzing a jam session")
+            .setContentText(
+                when {
+                    waiting -> "Waiting for another session to finish"
+                    percent > 0 -> "Analyzing a jam session: $percent%"
+                    else -> "Analyzing a jam session"
+                },
+            )
             .setProgress(100, percent, percent <= 0)
             .setContentIntent(openApp)
             .setOngoing(true)
