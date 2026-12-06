@@ -13,6 +13,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: write # to publish test builds as releases
     steps:
       - uses: actions/checkout@v4
 
@@ -37,3 +39,26 @@ jobs:
           name: jam-capture-debug-${{ github.run_number }}
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+      # Every build of main becomes a release with a plain .apk link, which is
+      # easy to download and install straight from a phone's browser.
+      - name: Publish test build
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.run_number }}
+        run: |
+          apk="jam-capture-build-$RUN.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "$apk"
+          {
+            echo "Test build $RUN: $(git log -1 --format=%s)"
+            echo
+            echo "**To install on your phone:** tap \`$apk\` below, then open it. The first time, Android asks you to allow installs from your browser."
+            echo
+            echo "It installs over earlier test builds and keeps your recordings."
+          } > notes.md
+          gh release create "build-$RUN" "$apk" \
+            --target "$GITHUB_SHA" \
+            --title "Test build $RUN" \
+            --notes-file notes.md \
+            --latest

@@ -19,11 +19,13 @@ Recordings are stored in the app's own storage, about 58 MB per hour. They're de
 
 ## Installing a test build
 
-Every push builds a debug APK with GitHub Actions.
+Every change to `main` is published as a release.
 
-1. Open the repo's **Actions** tab and click the latest green **Android build** run.
-2. Under **Artifacts**, download `jam-capture-debug-<number>` (a zip file), and unzip it to get `app-debug.apk`.
-3. Copy the APK to your phone (or download it there directly) and open it. Android asks you to allow installing apps from that source the first time.
+1. On your phone, open **https://github.com/adagar/jam-capture/releases/latest**.
+2. Under **Assets**, tap `jam-capture-build-<number>.apk` to download it.
+3. Open the downloaded file. The first time, Android asks you to allow installs from your browser.
+
+(Builds of other branches are only available as zipped artifacts on the Actions tab, which needs a GitHub sign-in.)
 
 Each build is signed with the same debug key (`app/debug.keystore`), so newer builds install over older ones and keep your recordings. That key is only for test builds and is public on purpose.
 
