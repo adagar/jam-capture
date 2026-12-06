@@ -26,7 +26,7 @@ The look is inspired by the published design language of small electronic-instru
 
 ### Colour
 
-All colours come from `JamColors`. There is no dynamic colour (Material You is turned off for this app).
+All colours come from `JamColors`. There is no dynamic colour (Material You is turned off for this app). **Dark is the default theme** (the app is used in a dim rehearsal room); light and "follow system" are a choice the owner can make (see `JamTopBar`).
 
 | Token | Light | Dark | Use |
 | --- | --- | --- | --- |
@@ -37,8 +37,8 @@ All colours come from `JamColors`. There is no dynamic colour (Material You is t
 | `inkMuted` | `#5C5C58` | `#9E9E98` | Secondary text, captions, scale numbers |
 | `rule` | `#C4C4BE` | `#34342F` | Hairline dividers, unlit meter segments (decorative only) |
 | `edge` | `#858580` | `#636360` | Key outlines and component boundaries (3:1 against ground) |
-| `signal` | `#FF5B14` | `#FF6A26` | Active/selected fill, song blocks, focus ring, lit lamps |
-| `signalText` | `#B53800` | `#FF6A26` | Signal-coloured **text** on ground or surface |
+| `signal` | `#FF9500` | `#FFA21A` | Active/selected fill, song blocks, focus ring, lit lamps. An amber orange (hue ≈35°), pushed toward yellow so it can't be mistaken for `record` red (hue ≈3°) |
+| `signalText` | `#8F4C00` | `#FFA21A` | Signal-coloured **text** on ground or surface |
 | `onSignal` | `#111111` | `#0C0C0C` | Text and glyphs on a signal fill |
 | `record` | `#CC1F17` | `#FF3B2F` | Record key, REC lamp, clip lamp, top meter segments, destructive actions |
 | `onRecord` | `#FFFFFF` | `#0C0C0C` | Text and glyphs on a record fill |
@@ -61,13 +61,13 @@ All colours come from `JamColors`. There is no dynamic colour (Material You is t
 | --- | --- | --- |
 | ink on ground / surface | 15.9 / 18.9 | 17.0 / 14.8 |
 | inkMuted on ground / surface | 5.7 / 6.7 | 7.3 / 6.3 |
-| signalText on ground / surface | 5.0 / 6.0 | 6.8 / 6.0 |
-| onSignal on signal | 6.1 | 6.8 |
+| signalText on ground / surface | 5.5 / 6.6 | 9.7 / 8.5 |
+| onSignal on signal | 8.6 | 9.7 |
 | record on ground (text, e.g. "Delete") | 4.7 | 5.5 |
 | onRecord on record | 5.6 | 5.5 |
-| edge on ground (boundaries, needs 3:1) | 3.1 | 3.0 |
+| edge on ground (boundaries, needs 3:1) | 3.1 | 3.3 |
 
-`signal` itself on the light ground is only 2.6:1, so in light theme it is **never used for text or thin lines**, only for fills that also carry ink (lamps, song blocks, active keys) or alongside a shape change.
+`signal` itself on the light ground is only 1.9:1, so in light theme it is **never used for text or thin lines**, only for fills that also carry ink (lamps, song blocks, active keys) or alongside a shape change.
 
 ### Type
 
@@ -110,7 +110,8 @@ Square-ish hardware key. Anatomy: face (`surface`, `rKey`, 1.5dp `edge` outline)
 160x160dp, `rRecord`, `surface` face with a 3dp skirt. Glyph: 72dp `record` disc. Legend `REC` under the disc.
 - **Idle:** as above.
 - **Pressed:** drops 3dp; disc grows to 76dp for 80ms.
-- **Recording:** face becomes `record`, glyph becomes a 56dp `onRecord` square, legend `STOP`. A small REC lamp in the top bar blinks at 1Hz (steady if reduced motion is on).
+- **Recording:** face becomes `record`, glyph becomes a 56dp `onRecord` square, legend `HOLD TO STOP`. A small REC lamp in the top bar blinks at 1Hz (steady if reduced motion is on).
+- **Hold to stop** (no confirm dialog): pressing and holding fills a 4dp `ink` ring around the key's edge, clockwise, over **1 s**, with a `CLOCK_TICK` haptic every 250ms. Reaching the end stops and saves (`CONFIRM` haptic). Letting go early drains the ring back in 150ms and nothing happens; a plain tap shows the toast `HOLD TO STOP`. TalkBack: a custom action "Stop recording" (and the double-tap-and-hold gesture), since a timed hold is hard with a screen reader. The notification's Stop action is unchanged.
 - **Saving:** disabled, glyph replaced by a 3-dot dot-matrix spinner, legend `SAVING`.
 - **Disabled** (no mic permission): normal face, disc in `inkMuted`.
 
@@ -170,9 +171,11 @@ A lamp is a 12dp circle with a 1.5dp `edge` ring, plus a `label`. States: **off*
 
 56dp, `ground`, 1dp `rule` underneath. Left: back key (48dp, glyph only). Middle: `title` (`SESSION 07`) with a `caption` line under it (`Sat 14 Nov · 19:32`). Right: up to two 48dp keys (`↻` re-analyze, `share`), no overflow menu: both actions are now visible keys with legends in their content descriptions.
 
+The Sessions top bar carries a **theme key** (half-filled circle glyph) that cycles `DARK → LIGHT → AUTO`, showing the new mode as a toast (`THEME: LIGHT`). Saved in SharedPreferences; default `DARK`.
+
 ### Dialog (`JamDialog`)
 
-Full-width minus 16dp gutters, `surface`, 1.5dp `ink` outline, square corners, 24dp padding. Title in `title`, body in `body`. Two **wide keys side by side**, 56dp tall: cancel on the left (`Plain`), confirm on the right (`Danger` with `record` fill for delete/stop, `Signal` otherwise). Example: `STOP RECORDING?` / "The session so far will be saved." / `[KEEP GOING] [STOP & SAVE]`.
+Full-width minus 16dp gutters, `surface`, 1.5dp `ink` outline, square corners, 24dp padding. Title in `title`, body in `body`. Two **wide keys side by side**, 56dp tall: cancel on the left (`Plain`), confirm on the right (`Danger` with `record` fill for delete, `Signal` otherwise). Example: `DELETE SESSION 07?` / "The 1:02:13 recording will be deleted for good." / `[CANCEL] [DELETE]`. Stopping a recording has no dialog: it's hold-to-stop.
 
 ### Toast / snackbar (`JamToast`)
 
@@ -197,6 +200,7 @@ Replace Android `Toast` with an in-app bar above the nav: 48dp, `ink` fill, `gro
 | merge | two blocks with inward-pointing triangles meeting at the centre |
 | add | plus, 14dp |
 | more/expand | chevron down (for `SHORT BITS`) |
+| theme | 16dp circle outline, left half filled |
 
 The notification icon (`ic_stat_record.xml`) keeps the ring-and-dot shape, redrawn on the same grid: 2dp ring, 10dp dot.
 
@@ -217,7 +221,7 @@ Wireframes are 40 characters wide (one character ≈ 9dp). `[ ]` = key, `( )` = 
                                             
             ┌──────────────┐
             │      ■       │                <- RecordKey, recording
-            │     STOP     │
+            │ HOLD TO STOP │
             └──────────────┘
  ────────────────────────────────────────
  MIC        UNPROCESSED     SPACE  ~31 H
@@ -226,14 +230,14 @@ Wireframes are 40 characters wide (one character ≈ 9dp). `[ ]` = key, `( )` = 
 ```
 
 - **Idle:** title `READY`; readout shows `0:00:00` in `inkMuted`; meter hidden; body line: "Put the phone central, away from the loudest amp. You can lock the screen." Record key shows the red disc and `REC`. Footer shows `SPACE ~31 H` (in `record` with an alert lamp below 1.5h). Mic-denied and status messages appear as a single line above the key.
-- **Recording:** as drawn. The readout is `ink`. A REC lamp blinks in the top-right and on the nav tab. Tapping STOP opens the stop dialog.
+- **Recording:** as drawn. The readout is `ink`. A REC lamp blinks in the top-right and on the nav tab. Holding the key for 1 s stops and saves; the ring around it shows progress.
 - **Clipping:** clip lamp on, meter bed outlined in `record`, help line becomes `TOO LOUD. MOVE AWAY FROM THE AMPS.` in `record`.
 - **Saving:** readout freezes, record key disabled with dot spinner and `SAVING`, title `SAVING…`.
 
 ### Sessions list
 
 ```
- SESSIONS                            12
+ SESSIONS                       12   [◐]
  ────────────────────────────────────────
  [▶]  SESSION 07                1:02:13
       Sat 14 Nov · 19:32
@@ -371,7 +375,8 @@ object JamTheme {
     val type @Composable get() = LocalJamType.current
 }
 
-@Composable fun JamTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit)
+enum class ThemeMode { DARK, LIGHT, SYSTEM }   // saved in SharedPreferences, default DARK
+@Composable fun JamTheme(mode: ThemeMode = ThemeMode.DARK, content: @Composable () -> Unit)
 ```
 
 `JamTheme` provides the locals and **also** wraps `MaterialTheme` with a `colorScheme` mapped from the tokens (`background = ground`, `surface = surface`, `primary = signal`, `onPrimary = onSignal`, `error = record`, `outline = edge`) and `Typography` mapped to Plex Mono, so anything still from Material (text field cursors, text selection, ripples) matches. Remove `dynamicColor`. Replace `JamCaptureTheme` with `JamTheme`. Set the window background and status/navigation bar icon colours from `ground`.
@@ -395,10 +400,18 @@ object JamTheme {
 6. Notification icon, launcher icon check, haptics pass, TalkBack pass, font-scale and reduced-motion checks, screenshots for the README.
 `Knob` and the slice editor layout are built in milestone 5 on top of these.
 
-## 7. Open questions for the owner
+## 7. Decisions and the second reference
 
-1. **Theme:** follow the system setting (as designed), or default to dark with a manual switch, since you'll mostly use it in a dim room?
-2. **Stopping:** keep the confirm dialog, or use a hold-to-stop key (hold 1s, a ring fills) so a stray tap can't end a recording and there's no dialog?
-3. **Session names:** is `SESSION 07` (numbered by date order) good, with the date underneath? Should sessions be renamable?
-4. **Signal colour:** orange as the single accent, or would you rather have a different one (for example a cyan or yellow) so it can never be confused with the red record colour?
-5. **Dot or pixel numbers:** Doto (dot-matrix, shown on the board) or Pixel Operator (blockier pixel numerals)?
+**Owner's decisions (Dec 2026):**
+- **Dark by default**, with light and follow-system available from the theme key.
+- **Hold to stop**, replacing the stop confirmation dialog.
+- **Orange stays**, shifted toward yellow (`#FF9500` / `#FFA21A`) so it's clearly not the record red.
+- Session naming stays as designed (`SESSION 07`, by date order) until the owner says otherwise.
+
+**Second reference: Pocket Operator for Pixel.** The owner's "Pixel Operator" meant this app (Teenage Engineering with Google, 2022, a video-sampling groovebox for Pixel phones), not the font. It couldn't be opened from the design session, so this is from published reviews only. They describe a 4x4 grid of pads, unlabelled buttons with a playful, esoteric feel, and playful combinations of colours, shapes and symbols (compared to the Eameses), with the video at the top of the screen. What we take from it, without copying its screens or graphics:
+- **Pads.** Where there's a grid of things to trigger, use square pads, not list rows: the song library's takes and the slice editor's songs can be shown as a pad grid (each pad numbered, lit `signal` while playing). Lists stay for sessions.
+- **Shapes as characters.** A small set of plain geometric marks (circle, square, triangle, half circle) as recurring "characters": the empty states and the idle record screen can use a large arrangement of them instead of an illustration, drawn in `ink`, `rule` and one `signal` shape.
+- **Fewer words where the shape says it.** Transport keys (record, stop, play) can drop their legends where the glyph is unambiguous, but every key keeps its content description, and editing keys keep their labels (our users are mid-rehearsal, not exploring).
+- **Not taken:** a multi-colour palette. One signal colour stays, for at-a-glance reading across a room.
+
+These are proposals for the owner to confirm against the real app (screenshots welcome); the token and component specs above don't depend on them.
