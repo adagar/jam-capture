@@ -14,7 +14,7 @@ The look is inspired by the published design language of small electronic-instru
 
 | # | Principle | How it applies here |
 | --- | --- | --- |
-| 1 | **Monochrome panel, one signal.** Neutral ground and ink do almost all the work; one orange marks what is active or found. | Orange means "this is live, selected or a song". Red is kept for recording, clipping and deleting. Nothing else is coloured. |
+| 1 | **Monochrome panel, one signal, coloured songs.** Neutral ground and ink do the work; one amber marks what is live or selected. | Amber means "this is live, selected or playing". Red is kept for recording, clipping and deleting. The only other colour is **song identity**: each song has its own muted colour and pattern (§2, Song palette). |
 | 2 | **Print the labels on the panel.** Every control has a short, capitalised, monospaced name, as if silk-screened next to it. | Keys say `REC`, `STOP`, `PLAY`, `SPLIT`. Sections are headed `SONGS 05`, `SENSITIVITY`. No floating icon-only buttons except in lists, where the row says what they do. |
 | 3 | **Numbers are the interface.** Readouts are large, fixed-width and never jump around. | Timer, durations, level, fader values and progress use the dot-matrix face with tabular digits. Times are always `M:SS` or `H:MM:SS`. |
 | 4 | **Count everything.** Things get a number before they get a name. | `SESSION 07`, `SONG 03`, `BIT 02`, `TAKE 04`. Numbers are zero-padded to two digits. |
@@ -49,11 +49,27 @@ All colours come from `JamColors`. There is no dynamic colour (Material You is t
 | --- | --- | --- |
 | `tlBed` | `sunken` | Timeline background |
 | `tlScore` | `inkMuted` at 55% | The song-likeness columns |
-| `tlSong` | `signal` (lane) and `signal` at 18% (over the score) | Each song is a solid block in the song lane plus a tint behind its score |
-| `tlSongSelected` | `signal` + 2dp `ink` outline | Song being played or edited |
+| `tlSong` | the song's slot colour + pattern (lane) and the slot colour at 22% (over the score) | Each song is a block in the song lane plus a tint behind its score |
+| `tlSongSelected` | slot colour + 2dp `signal` outline outside a 1dp `ground` gap | Song being played or edited |
 | `tlFragment` | `inkMuted` 45° hatching, 1dp lines 4dp apart | Short bits; hatching, not just a lighter colour, so they read without colour |
 | `tlThreshold` | `ink` at 70%, 1dp, dashed 4dp/4dp | With a `THR 30` tag at the right end |
 | `tlPlayhead` | `ink`, 2dp, with an 8dp downward triangle at the top | Ink, not orange, so it stays visible over a song block. It stops at the song lane so lane numbers stay readable |
+
+**Song palette.** Each song gets one of six slots: a muted colour plus a pattern, so songs can be told apart by colour *or* by pattern. The slot follows the song everywhere: its timeline block, its pad, its library page. Until songs can be named (milestone 6), a session's suggested songs take slots in order (song 01 → slot 1, song 07 → slot 1 again). Once named, a `Song` stores its slot, picked as the least-used slot when it's created, so "Velvet Morning" looks the same in every session.
+
+| Slot | Name | Light | Dark | Pattern (drawn in `songPattern`) |
+| --- | --- | --- | --- | --- |
+| 1 | blue | `#2F6E91` | `#5B9CC2` | solid (no pattern) |
+| 2 | rust | `#A8441C` | `#D46A3C` | vertical stripes, 1.5dp every 5dp |
+| 3 | green | `#1F6B4A` | `#3F9A70` | dot grid, 2dp dots every 6dp |
+| 4 | plum | `#86244A` | `#C2567E` | horizontal lines, 1.5dp every 5dp |
+| 5 | olive | `#7A7414` | `#B5AC3A` | brick, 8x4dp courses |
+| 6 | indigo | `#35408A` | `#7C8AD8` | square grid, 1dp lines every 6dp |
+
+- `songPattern`: black at 28% (light) or 35% (dark) over the fill.
+- `onSong` (text and glyphs on a song fill): `#FFFFFF` in light, `#0C0C0C` in dark. Every pair is at least 4.6:1; every fill is at least 4:1 against the ground.
+- 45° hatching is **reserved for short bits** (grey), so no song slot uses it.
+- Amber is never a song colour; a song that's playing keeps its colour and gets the amber *state* treatment (outline, progress) on top.
 
 **Contrast (WCAG 2.x)** for every text pair:
 
@@ -142,7 +158,7 @@ Full width, 120dp tall on the session screen (168dp in the slice editor), `tlBed
 1. Time ruler on top (16dp): ticks every 5 min, labels every 15 min in `caption` (`0:00 0:15 0:30 0:45 1:00`).
 2. Score as 2dp-wide columns (`tlScore`), max per column, as today.
 3. Song tints over the score (`tlSong` 18%) and fragment hatching.
-4. **Song lane** (20dp strip at the bottom): a solid `signal` block per song with its number (`01`, `02`… in `label`, `onSignal`) when the block is at least 24dp wide. Fragments in the lane are hatched.
+4. **Song lane** (20dp strip at the bottom): a block per song in its slot colour and pattern, with its number (`01`, `02`… in `label`, `onSong`, on a 2dp patch of plain fill so the pattern never crosses the digits) when the block is at least 24dp wide. Fragments in the lane are grey-hatched.
 5. Threshold dashed line with a `THR 30` tag (`label`, on a `ground` patch) at the right end.
 6. Playhead.
 Tap a block to play it (as today). Content description lists the songs: "Timeline, 1 hour 2 minutes, 5 songs. Song 1, 3:12 to 7:40…".
@@ -150,6 +166,28 @@ Tap a block to play it (as today). Content description lists the songs: "Timelin
 ### List row (`JamRow`)
 
 64dp min height, full width, a 1dp `rule` under it, no card. Left: a `KeySize.S` play key (glyph only, toggles to stop). Middle: name in `label` (`SONG 03`) and range in `caption` (`12:04 – 16:51`). Right: duration in `readoutM`. When playing: name in `signalText`, a 2dp `signal` progress line runs along the bottom rule. Pressed row: `sunken` fill.
+
+### Song pad (`SongPad`, `PadGrid`)
+
+Songs on the session screen (and later takes in the library) are a **grid of pads**, 4 columns, gutter 8dp, as many rows as needed. A pad is square (about 80dp on a 360dp phone), `rKey`, 1.5dp `edge` outline, no skirt (pads are hit, not pressed down). Anatomy:
+- **Colour zone** (top 68%): the song's slot colour and pattern.
+- **Strip** (bottom 32%, `surface`): duration on the left in Plex Mono 600 13sp (`4:47`), number on the right in `readoutM` (`02`). The number sits bottom-right, where the eye looks for it.
+States:
+- **Idle:** as above. Tap plays the song from its start.
+- **Playing:** a 3dp `signal` outline outside a 1dp `ground` gap; a 28dp `ground` disc centred in the colour zone holds a stop glyph in `ink`; the strip shows playback progress as a 3dp `signal` bar along its top edge. Tap stops.
+- **Selected** (long-press, used by the editor in milestone 5): 2dp `ink` outline, no glyph.
+- **Pressed:** colour zone darkens by the `songPattern` overlay at full opacity for 50ms.
+Under the grid, a **detail strip** for the playing (or last played) song: `SONG 02` (`label`), `12:04 – 16:51` (`caption`) and a play/stop `KeySize.S` key, so start and end times are still visible.
+Short bits get the same pad, smaller (5 columns), with a grey-hatched colour zone, inside the collapsible `SHORT BITS` section.
+TalkBack: each pad is one node, "Song 2, 12:04 to 16:51, 4 minutes 47 seconds", with the action "Play" or "Stop".
+
+### Pictogram (`Pictogram`)
+
+One large flat picture per idle or empty state, built only from circles, rectangles, triangles and straight bars, filled with song-palette colours plus `ink`, no outlines, no gradients. About 200dp, drawn as an `ImageVector` in `ui/Pictograms.kt`, marked decorative for TalkBack (the text next to it says what it means).
+- **Microphone on a stand** (idle Record screen): a slot-1 blue circle for the grille with three horizontal `ground` bars across it, a slot-5 olive rectangle body, a thin `ink` stand bar and a flat `ink` base.
+- **Tape reel** (no sessions): a slot-2 rust disc with six `ground` circular holes around a `ground` hub, and an `ink` strip of tape leaving it.
+- **Three pads** (no songs yet): three overlapping squares in slots 3, 4 and 6 with their patterns.
+These are the only illustrations in the app; they never appear on a screen that has content.
 
 ### Status lamp and chip (`Lamp`, `StatusChip`)
 
@@ -229,7 +267,7 @@ Wireframes are 40 characters wide (one character ≈ 9dp). `[ ]` = key, `( )` = 
  [ ● REC ]   [ ≡ SESSIONS ]   [ ♪ SONGS ]
 ```
 
-- **Idle:** title `READY`; readout shows `0:00:00` in `inkMuted`; meter hidden; body line: "Put the phone central, away from the loudest amp. You can lock the screen." Record key shows the red disc and `REC`. Footer shows `SPACE ~31 H` (in `record` with an alert lamp below 1.5h). Mic-denied and status messages appear as a single line above the key.
+- **Idle:** title `READY`; readout shows `0:00:00` in `inkMuted`; the meter's space shows the microphone pictogram; body line: "Put the phone central, away from the loudest amp. You can lock the screen." Record key shows the red disc and `REC`. Footer shows `SPACE ~31 H` (in `record` with an alert lamp below 1.5h). Mic-denied and status messages appear as a single line above the key.
 - **Recording:** as drawn. The readout is `ink`. A REC lamp blinks in the top-right and on the nav tab. Holding the key for 1 s stops and saves; the ring around it shows progress.
 - **Clipping:** clip lamp on, meter bed outlined in `record`, help line becomes `TOO LOUD. MOVE AWAY FROM THE AMPS.` in `record`.
 - **Saving:** readout freezes, record key disabled with dot spinner and `SAVING`, title `SAVING…`.
@@ -254,7 +292,7 @@ Wireframes are 40 characters wide (one character ≈ 9dp). `[ ]` = key, `( )` = 
 - Session number = chronological rank (oldest is 01), shown zero-padded. The date moves to the caption.
 - Each row is 88dp tall; the whole row opens the session; the play key and delete key are separate 48dp targets.
 - Header count (`12`) in `readoutM`.
-- Empty state: a ghost readout `00` and "No sessions yet. Record one from REC."
+- Empty state: the tape-reel pictogram, a ghost readout `00` and "No sessions yet. Record one from REC."
 - Delete opens a `JamDialog`: `DELETE SESSION 07?` / "The 1:02:13 recording will be deleted for good." / `[CANCEL] [DELETE]`.
 
 ### Session
@@ -270,11 +308,15 @@ Wireframes are 40 characters wide (one character ≈ 9dp). `[ ]` = key, `( )` = 
  │ ▒▒01▒▒▒  ░   ▒▒02▒▒  ▒▒▒03▒▒▒  ▒04▒ │
  └──────────────────────────────────────┘
  SONGS                    05   BITS 02
- ────────────────────────────────────────
- [▶] SONG 01   3:12 – 7:40         4:28
- [■] SONG 02   12:04 – 16:51       4:47
-     ▬▬▬▬▬▬▬▬▬▬▬▬──────────────
- ...
+ ┌───────┐ ┏━━━━━━━┓ ┌───────┐ ┌───────┐
+ │███████│ ┃|||(■)|┃ │· · · ·│ │═══════│   <- slot colour + pattern
+ │4:28 01│ ┃4:47 02┃ │5:32 03│ │4:54 04│   <- playing pad: amber outline
+ └───────┘ ┗━━━━━━━┛ └───────┘ └───────┘
+ ┌───────┐
+ │▦▦▦▦▦▦▦│
+ │6:18 05│
+ └───────┘
+ [■] SONG 02   12:04 – 16:51               <- detail strip
  SHORT BITS 02                        [⌄]
  ────────────────────────────────────────
  SENSITIVITY                     [RESET]
@@ -289,7 +331,7 @@ Wireframes are 40 characters wide (one character ≈ 9dp). `[ ]` = key, `( )` = 
 
 - **Pending:** timeline area shows an empty bed with `QUEUED` lamp chip centred; body "Waiting to find songs. It runs in the background."
 - **Analyzing:** a 30-cell dot progress bar in the bed (cells light left to right) and `FINDING` + `40 %` in `readoutL`; caption "You can leave this screen."
-- **Done:** as drawn. No songs: `00` readout in the header and "Try a lower threshold or a shorter MIN SONG."
+- **Done:** as drawn. No songs: the three-pads pictogram, `00` in the header and "Try a lower threshold or a shorter MIN SONG."
 - **Failed / unreadable:** alert lamp, `COULDN'T ANALYZE`, a wide `[TRY AGAIN]` key.
 - Re-analyze and share CSV move out of the overflow menu into the top bar (their labels are in the content descriptions and shown on long press).
 - Fader steps and ranges stay as in `SegmenterSettings` (threshold 5–90% step 1, gap 2–30s step 1, min song 0:20–5:00 step 5s, pad 0–10s step 0.5).
@@ -337,6 +379,7 @@ Wireframes are 40 characters wide (one character ≈ 9dp). `[ ]` = key, `( )` = 
  NOTES  Ending still loose. Count 4 before.
 ```
 
+- The song's page uses its slot colour and pattern as a header band, and its takes can also be shown as a pad grid (one pad per take, numbered by take).
 - A and B are selectable keys on each take row; the compare bar switches playback between them at the same position.
 - Rating is 5 square pips (filled `ink`), not stars, with a numeric readout for TalkBack ("4 of 5").
 
@@ -389,14 +432,14 @@ enum class ThemeMode { DARK, LIGHT, SYSTEM }   // saved in SharedPreferences, de
 
 **Canvas components.** `LedMeter`, `Fader` track and ticks, `Knob`, `SessionTimeline` and `DotProgress` are each one `Canvas` with `Modifier.semantics`, reading colours from `JamTheme.colors` (the existing `TimelineColors` becomes a thin mapping from tokens). Keep drawing allocation-free (reuse `Path`s, remember the ladder geometry by size).
 
-**Files.** `ui/theme/` (tokens, type, fonts, `JamTheme`), `ui/components/` (`JamKey.kt`, `RecordKey.kt`, `Readout.kt`, `LedMeter.kt`, `Fader.kt`, `Knob.kt`, `Lamp.kt`, `JamRow.kt`, `JamNavBar.kt`, `JamTopBar.kt`, `JamDialog.kt`, `JamToast.kt`, `DotProgress.kt`), `ui/AppIcons.kt` (all glyphs from §3).
+**Files.** `ui/theme/` (tokens, type, fonts, `JamTheme`), `ui/components/` (`JamKey.kt`, `RecordKey.kt`, `Readout.kt`, `LedMeter.kt`, `Fader.kt`, `Knob.kt`, `Lamp.kt`, `JamRow.kt`, `JamNavBar.kt`, `JamTopBar.kt`, `JamDialog.kt`, `JamToast.kt`, `DotProgress.kt`), `ui/AppIcons.kt` (all glyphs from §3), `ui/Pictograms.kt`, `ui/theme/SongPalette.kt` (slots, patterns as `ShaderBrush`/`DrawScope` helpers shared by the timeline and pads).
 
 **Build order for this milestone.**
 1. Tokens, fonts, `JamTheme` (with the Material mapping) and `AppIcons`; switch `MainActivity` to it. The app should already look closer with no screen changes.
 2. `JamKey`, `Lamp`/`StatusChip`, `Readout`, `JamNavBar`, `JamTopBar`, `JamDialog`, `JamToast`, plus `@Preview`s for each state in light and dark.
-3. Record screen: `RecordKey`, `LedMeter`, readout and footer.
-4. Sessions list: `JamRow` variant and status chip.
-5. Session screen: `SessionTimeline` restyle, song rows, `DotProgress`, then `Fader` replacing the sliders.
+3. Record screen: `RecordKey` (hold to stop), `LedMeter`, readout, footer and the microphone pictogram.
+4. Sessions list: `JamRow` variant, status chip, theme key and the tape-reel pictogram.
+5. Session screen: `SessionTimeline` restyle with song slots, `PadGrid`/`SongPad` and the detail strip, `DotProgress`, then `Fader` replacing the sliders.
 6. Notification icon, launcher icon check, haptics pass, TalkBack pass, font-scale and reduced-motion checks, screenshots for the README.
 `Knob` and the slice editor layout are built in milestone 5 on top of these.
 
@@ -417,9 +460,4 @@ enum class ThemeMode { DARK, LIGHT, SYSTEM }   // saved in SharedPreferences, de
 - A thin geometric caps sans, not monospace, with distinctive geometric numerals; few words, lots of space.
 - Inactive things fade to translucent; a numbered segmented selector (`1 2 3 4`) with the chosen one filled navy; the selected tab is underlined with a thick colour bar (like our nav bar).
 
-**Candidate adoptions** (pending the owner's pick; the specs above stand until then):
-1. **Song colours and patterns.** Give each named song a fixed colour and pattern from a muted palette, used on its timeline block, its pad and its library page, so a song looks the same in every session. Signal amber stays for state only (live, selected, playing). Needs lifted variants for the dark theme.
-2. **Warmer light theme.** Paper ground and navy ink in light mode; dark mode unchanged.
-3. **Pads.** Songs on the session screen (and takes in the library) as a pad grid, numbered bottom-right, alongside or instead of rows.
-4. **Pictograms.** One large flat pictogram per empty or idle state (the idle record screen, no sessions, no songs), built from plain shapes.
-5. **Rounder panels.** Raise panel and pad radii from 0/4dp to about 16dp; keys stay 4dp.
+**Adopted (owner's pick):** song colours and patterns (§2 Song palette), pads for songs (§3 `SongPad`), and pictograms for idle and empty states (§3 `Pictogram`). **Not adopted:** the warm paper light theme and rounder panels (may revisit), their geometric sans, the print texture and unlabelled keys.
