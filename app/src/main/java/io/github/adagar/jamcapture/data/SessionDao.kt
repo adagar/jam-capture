@@ -11,8 +11,21 @@ interface SessionDao {
     @Query("SELECT * FROM sessions ORDER BY startedAt DESC")
     fun observeAll(): Flow<List<Session>>
 
+    @Query("SELECT * FROM sessions WHERE id = :id")
+    fun observe(id: Long): Flow<Session?>
+
+    @Query("SELECT * FROM sessions WHERE id = :id")
+    suspend fun get(id: Long): Session?
+
     @Query("SELECT COUNT(*) FROM sessions WHERE startedAt = :startedAt")
     suspend fun countStartedAt(startedAt: Long): Int
+
+    /** Sessions whose [Session.analysisState] is one of [states], oldest first. */
+    @Query("SELECT * FROM sessions WHERE analysisState IN (:states) ORDER BY startedAt")
+    suspend fun withAnalysisState(states: List<String>): List<Session>
+
+    @Query("UPDATE sessions SET analysisState = :state WHERE id = :id")
+    suspend fun setAnalysisState(id: Long, state: String)
 
     @Insert
     suspend fun insert(session: Session): Long

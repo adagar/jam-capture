@@ -27,6 +27,9 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Test analysis-core
+        run: ./gradlew -p analysis-core test --stacktrace
+
       - name: Run unit tests
         run: ./gradlew test --stacktrace
 

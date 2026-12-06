@@ -22,3 +22,6 @@ dependencyResolutionManagement {
 
 rootProject.name = "jam-capture"
 include(":app")
+
+// Pure-Kotlin analysis code, buildable and testable without the Android SDK.
+includeBuild("analysis-core")

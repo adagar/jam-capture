@@ -26,7 +26,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -133,7 +132,7 @@ private fun IdleContent(status: RecorderStatus.Idle, micDenied: Boolean, onStart
         modifier = Modifier.size(160.dp),
         colors = ButtonDefaults.buttonColors(containerColor = RecordRed, contentColor = Color.White),
     ) {
-        Icon(Icons.Filled.FiberManualRecord, contentDescription = "Start recording", modifier = Modifier.size(64.dp))
+        Icon(AppIcons.Record, contentDescription = "Start recording", modifier = Modifier.size(64.dp))
     }
     Text(
         if (freeHours >= 100) "Plenty of space for recordings"
@@ -163,7 +162,7 @@ private fun RecordingContent(status: RecorderStatus.Recording, onStop: () -> Uni
     var confirmStop by remember { mutableStateOf(false) }
 
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Filled.FiberManualRecord, contentDescription = null, tint = RecordRed)
+        Icon(AppIcons.Record, contentDescription = null, tint = RecordRed)
         Spacer(Modifier.width(8.dp))
         Text("Recording", style = MaterialTheme.typography.titleLarge)
     }

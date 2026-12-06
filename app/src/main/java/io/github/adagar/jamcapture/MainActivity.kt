@@ -9,9 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.FiberManualRecord
-import androidx.compose.material.icons.filled.LibraryMusic
-import androidx.compose.material.icons.filled.ViewTimeline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -29,6 +26,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import io.github.adagar.jamcapture.ui.AppIcons
 import io.github.adagar.jamcapture.ui.RecordScreen
 import io.github.adagar.jamcapture.ui.SessionsScreen
 import io.github.adagar.jamcapture.ui.theme.JamCaptureTheme
@@ -46,9 +44,9 @@ class MainActivity : ComponentActivity() {
 }
 
 private enum class Tab(val label: String, val icon: ImageVector) {
-    Record("Record", Icons.Filled.FiberManualRecord),
-    Sessions("Sessions", Icons.Filled.ViewTimeline),
-    Songs("Songs", Icons.Filled.LibraryMusic),
+    Record("Record", AppIcons.Record),
+    Sessions("Sessions", AppIcons.Sessions),
+    Songs("Songs", AppIcons.Songs),
 }
 
 @Composable
