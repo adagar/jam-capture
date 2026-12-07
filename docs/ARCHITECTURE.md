@@ -14,7 +14,7 @@ One native Android app, with everything on the phone and no server.
 | Recording | Foreground service (`microphone` type), `AudioRecord` → `MediaCodec` AAC → `MediaMuxer` `.m4a`, mono 48 kHz ~128 kbps (about 58 MB/hour) |
 | Analysis | `WorkManager` job after recording: per-frame loudness + YAMNet music/speech probabilities (LiteRT/TFLite, ~4 MB model) |
 | Segmentation | Pure Kotlin `analysis-core` build (included into the app), unit tested on the JVM |
-| Playback | `MediaPlayer` over the whole recording (`SessionPlayer`): plays from any point on to the end, not stopping at a song's end, with scrubbing that plays short throttled snippets |
+| Playback | `MediaPlayer` over the whole recording (`ScrubPlayer`): plays from any point on to the end, not stopping at a song's end, with scrubbing that plays short throttled snippets |
 | Storage | Room database, plus audio files in app storage |
 | Builds | GitHub Actions builds a debug APK on every push |
 

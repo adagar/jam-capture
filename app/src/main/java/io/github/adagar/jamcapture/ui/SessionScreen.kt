@@ -234,7 +234,7 @@ private fun SessionContent(session: Session, number: Int, onBack: () -> Unit, mo
     }
 
     // Playback runs freely through the whole recording (it doesn't stop at a song's end).
-    val player = remember(session.audioPath) { SessionPlayer(session.audioPath) }
+    val player = remember(session.audioPath) { ScrubPlayer(session.audioPath) }
     DisposableEffect(player) { onDispose { player.release() } }
     LaunchedEffect(state) {
         if (state != AnalysisState.DONE) player.pause()

@@ -8,7 +8,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
-private const val TAG = "SessionPlayer"
+private const val TAG = "ScrubPlayer"
 
 /** After a seek, MediaPlayer can report the old position until the seek completes; trust it after this. */
 private const val SEEK_GRACE_MS = 1_000L
@@ -20,7 +20,7 @@ private const val SEEK_GRACE_MS = 1_000L
  * The playhead ([positionMs], valid once [hasPosition]) stays where it was after a pause, so
  * it can be shown and resumed; it's only forgotten with the player.
  */
-internal class SessionPlayer(private val audioPath: String) {
+internal class ScrubPlayer(private val audioPath: String) {
     /** Playing on its own (not scrubbing). */
     var isPlaying by mutableStateOf(false)
         private set
@@ -251,7 +251,7 @@ internal class SessionPlayer(private val audioPath: String) {
                     if (start) readyPlayer.start()
                 } catch (e: IllegalStateException) {
                     Log.w(TAG, "Couldn't start $audioPath", e)
-                    this@SessionPlayer.release()
+                    this@ScrubPlayer.release()
                 }
             }
             mp.setOnSeekCompleteListener { seeking = false }
@@ -270,7 +270,7 @@ internal class SessionPlayer(private val audioPath: String) {
             }
             mp.setOnErrorListener { _, what, extra ->
                 Log.w(TAG, "Playback error $what/$extra for $audioPath")
-                this@SessionPlayer.release()
+                this@ScrubPlayer.release()
                 true
             }
             prepared = false
