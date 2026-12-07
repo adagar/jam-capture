@@ -11,7 +11,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -72,14 +74,19 @@ private const val TimelineAccessibilityStepMs = 30_000L
  *
  * Songs are numbered and coloured in order (song 01 takes slot 1). Each song tints the score
  * behind it and has a block in the song lane along the bottom; short bits are hatched.
- * [playingSegment] (one of [segments]) gets a signal outline, and [playheadMs] is read while
- * drawing, so playback only redraws. The playhead is drawn whenever [playheadMs] gives a time:
- * in signal while [playheadActive] (playing or scrubbing), in ink when paused.
+ * [playingSegment] (one of [segments]) gets a signal outline. [playheadMs] should read the
+ * player's (snapshot) state itself rather than return a value captured while composing: it's
+ * read while drawing, so a moving playhead only redraws, and for TalkBack's state only through
+ * a derived state that changes every 10 s while it moves. The playhead is drawn whenever
+ * [playheadMs] gives a time: in signal while [playheadActive] (playing or scrubbing), in ink
+ * when paused.
  *
  * [onTapTime] gets the time under a tap (play from there). A horizontal drag scrubs:
- * [onScrubStart], then [onScrub] with the time under the finger, then [onScrubEnd] on release;
- * meanwhile a time label rides beside the playhead and each segment edge crossed gives a
- * haptic tick. TalkBack can seek in 30 s steps.
+ * [onScrubStart], then [onScrub] with the time under the finger, then [onScrubEnd] on release
+ * ([onScrubCancel] if the drag is cancelled instead); meanwhile a time label rides beside the
+ * playhead and each segment edge crossed gives a haptic tick. TalkBack can seek in 30 s steps;
+ * it hears the position to the second when paused or right after its own seek, and at most
+ * every 10 s while it plays, so a focused timeline isn't re-announced every second.
  *
  * With no segments it's an empty bed (with a ruler if [totalMs] is known), and [overlay] is
  * drawn centred in the bed, for the queued and analyzing states.
@@ -98,6 +105,7 @@ fun SessionTimeline(
     onScrubStart: (() -> Unit)? = null,
     onScrub: ((Long) -> Unit)? = null,
     onScrubEnd: ((Long) -> Unit)? = null,
+    onScrubCancel: (() -> Unit)? = null,
     overlay: @Composable BoxScope.() -> Unit = {},
 ) {
     val colors = JamTheme.colors
@@ -125,8 +133,13 @@ fun SessionTimeline(
     // The last scrub time, to tick when a drag crosses a segment edge; -1 at the start of a drag.
     val lastScrubMs = remember { longArrayOf(-1L) }
 
-    // Spoken position, to the second.
-    val positionSec = playheadMs()?.let { it.coerceIn(0L, totalMs.coerceAtLeast(0L)) / 1000 }
+    // Spoken position: to the second when paused, in 10 s steps from the last TalkBack seek
+    // while it moves. Derived, so playback doesn't recompose the timeline (only redraws it).
+    var spokenAnchorMs by remember { mutableLongStateOf(0L) }
+    val spokenMs by remember {
+        derivedStateOf { currentPlayhead()?.let { spokenPositionMs(it, currentActive, spokenAnchorMs) } }
+    }
+    val positionSec = spokenMs?.let { it.coerceIn(0L, totalMs.coerceAtLeast(0L)) / 1000 }
     val spokenPosition = remember(positionSec, totalMs) {
         if (positionSec == null || totalMs <= 0) {
             null
@@ -154,13 +167,16 @@ fun SessionTimeline(
                             steps = accessibilitySteps(totalMs, TimelineAccessibilityStepMs),
                         )
                         setProgress(label = "Seek") { target ->
-                            tap(target.toLong().coerceIn(0L, totalMs))
+                            val ms = target.toLong().coerceIn(0L, totalMs)
+                            spokenAnchorMs = ms
+                            tap(ms)
                             true
                         }
                     }
                     if (tap != null && songs.isNotEmpty()) {
                         customActions = songs.mapIndexed { i, song ->
                             CustomAccessibilityAction("Play song ${i + 1}") {
+                                spokenAnchorMs = song.startMs
                                 tap(song.startMs)
                                 true
                             }
@@ -186,6 +202,7 @@ fun SessionTimeline(
                         }
                     },
                     onScrubEnd = onScrubEnd,
+                    onScrubCancel = onScrubCancel,
                     onDraggingChange = { dragging = it },
                 )
                 .drawWithCache {

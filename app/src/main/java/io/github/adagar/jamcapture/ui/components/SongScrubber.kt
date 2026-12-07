@@ -8,7 +8,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -59,12 +61,14 @@ private const val ScrubberAccessibilityStepMs = 5_000L
  * A ruler above counts from the segment's start (`0:00 … 4:47`).
  *
  * Tap or drag scrubs within the segment, clamped to its start and end: a tap calls [onPlayFrom],
- * a drag [onScrubStart], [onScrub] and [onScrubEnd]. The playhead ([playheadMs], read while
- * drawing) shows while it's inside the segment, in signal when [active] (playing or scrubbing),
- * with a time label from the segment's start while dragging.
+ * a drag [onScrubStart], [onScrub] and [onScrubEnd] (or [onScrubCancel] if it's cancelled).
+ * The playhead shows while it's inside the segment, in signal when [active] (playing or
+ * scrubbing), with a time label from the segment's start while dragging. [playheadMs] should
+ * read the player's (snapshot) state itself: it's read while drawing, so playback only redraws.
  *
  * TalkBack: "[spokenTitle] position, 1 minute 20 seconds of 4 minutes 47 seconds", adjustable
- * in 5 s steps.
+ * in 5 s steps. The position is spoken to the second when paused or right after its own seek,
+ * and at most every 10 s while playing.
  */
 @Composable
 fun SongScrubber(
@@ -79,6 +83,7 @@ fun SongScrubber(
     onScrub: (Long) -> Unit,
     onScrubEnd: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    onScrubCancel: (() -> Unit)? = null,
 ) {
     val colors = JamTheme.colors
     val type = JamTheme.type
@@ -96,9 +101,14 @@ fun SongScrubber(
     val currentPlayhead by rememberUpdatedState(playheadMs)
     val currentActive by rememberUpdatedState(active)
 
-    // Spoken position, to the second.
+    // Spoken position: to the second when paused, in 10 s steps from the last TalkBack seek
+    // while it moves. Derived, so playback doesn't recompose the scrubber (only redraws it).
     val span = segment.durationMs
-    val elapsedSec = elapsedInSegment(segment, playheadMs()) / 1000
+    var spokenAnchorMs by remember { mutableLongStateOf(0L) }
+    val spokenMs by remember {
+        derivedStateOf { currentPlayhead()?.let { spokenPositionMs(it, currentActive, spokenAnchorMs) } }
+    }
+    val elapsedSec = elapsedInSegment(segment, spokenMs) / 1000
     val spokenPosition = remember(elapsedSec, span) {
         "${spokenSpan(elapsedSec * 1000)} of ${spokenSpan(span)}"
     }
@@ -117,7 +127,9 @@ fun SongScrubber(
                         steps = accessibilitySteps(span, ScrubberAccessibilityStepMs),
                     )
                     setProgress(label = "Seek") { target ->
-                        onPlayFrom(segment.startMs + target.toLong().coerceIn(0L, span))
+                        val ms = segment.startMs + target.toLong().coerceIn(0L, span)
+                        spokenAnchorMs = ms
+                        onPlayFrom(ms)
                         true
                     }
                 }
@@ -132,6 +144,7 @@ fun SongScrubber(
                 onScrubStart = onScrubStart,
                 onScrub = onScrub,
                 onScrubEnd = onScrubEnd,
+                onScrubCancel = onScrubCancel,
                 onDraggingChange = { dragging = it },
             )
             .drawWithCache {
@@ -141,7 +154,8 @@ fun SongScrubber(
                 val bedH = h - bedTop
                 val hairline = 1.dp.toPx()
 
-                // Bars: the max score of the frames under each column, at least 2dp wide.
+                // Bars: the max score of the frames under each column, at least 2dp wide, with
+                // 1dp gaps once they're 4dp wide and none below that (DESIGN.md §3).
                 val frameMs = AnalysisConstants.FRAME_MS
                 val firstFrame = (segment.startMs / frameMs).toInt()
                 val endFrame = ((segment.endMs + frameMs - 1) / frameMs).toInt()
@@ -150,7 +164,7 @@ fun SongScrubber(
                 val bars = Path()
                 if (score != null && score.isNotEmpty() && columns > 0) {
                     val colW = w / columns
-                    val gap = if (colW >= 4.dp.toPx()) 1.dp.toPx() else 0.5.dp.toPx()
+                    val gap = if (colW >= 4.dp.toPx()) 1.dp.toPx() else 0f
                     val barMaxH = bedH - 4.dp.toPx()
                     for (c in 0 until columns) {
                         val from = firstFrame + (c.toLong() * frameCount / columns).toInt()

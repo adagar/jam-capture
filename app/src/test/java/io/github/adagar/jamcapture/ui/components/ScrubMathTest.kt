@@ -93,4 +93,26 @@ class ScrubMathTest {
         // Never off the strip.
         assertEquals(0f, scrubLabelLeft(10f, 400f, 6f, 360f), 0.001f)
     }
+
+    @Test
+    fun `a parked playhead is spoken to the second`() {
+        assertEquals(81_000L, spokenPositionMs(81_740, moving = false))
+        assertEquals(81_000L, spokenPositionMs(81_740, moving = false, anchorMs = 75_500))
+        assertEquals(0L, spokenPositionMs(-20, moving = false))
+    }
+
+    @Test
+    fun `a moving playhead is spoken every 10 s from the last seek`() {
+        // From the start: 0, 10, 20 s…
+        assertEquals(0L, spokenPositionMs(9_999, moving = true))
+        assertEquals(10_000L, spokenPositionMs(10_000, moving = true))
+        assertEquals(80_000L, spokenPositionMs(81_740, moving = true))
+        // Right after a seek to 75.5 s the target is spoken, then it holds for 10 s.
+        assertEquals(75_500L, spokenPositionMs(75_500, moving = true, anchorMs = 75_500))
+        assertEquals(75_500L, spokenPositionMs(85_499, moving = true, anchorMs = 75_500))
+        assertEquals(85_500L, spokenPositionMs(85_500, moving = true, anchorMs = 75_500))
+        // Before the anchor (moved back by something else) it stays on the same grid.
+        assertEquals(65_500L, spokenPositionMs(70_000, moving = true, anchorMs = 75_500))
+        assertEquals(0L, spokenPositionMs(1_000, moving = true, anchorMs = 75_500))
+    }
 }

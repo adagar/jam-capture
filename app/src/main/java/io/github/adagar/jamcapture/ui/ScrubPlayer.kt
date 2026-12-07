@@ -19,6 +19,10 @@ private const val SEEK_GRACE_MS = 1_000L
  *
  * The playhead ([positionMs], valid once [hasPosition]) stays where it was after a pause, so
  * it can be shown and resumed; it's only forgotten with the player.
+ *
+ * Every failure to open or play the audio, whether at once (in [playFrom], [scrubStart]) or
+ * later (preparing in the background, a seek while scrubbing, a playback error), releases the
+ * player and calls [onFailure] once, so the screen can say so.
  */
 internal class ScrubPlayer(private val audioPath: String) {
     /** Playing on its own (not scrubbing). */
@@ -36,6 +40,9 @@ internal class ScrubPlayer(private val audioPath: String) {
     /** The playhead in the recording: the playback position, or the finger while scrubbing. */
     var positionMs by mutableLongStateOf(0L)
         private set
+
+    /** Called (on the main thread) each time the audio couldn't be opened or played; it's already released. */
+    var onFailure: (() -> Unit)? = null
 
     private var player: MediaPlayer? = null
     private var prepared = false
@@ -66,8 +73,7 @@ internal class ScrubPlayer(private val audioPath: String) {
             isPlaying = true
             true
         } catch (e: Exception) {
-            Log.w(TAG, "Couldn't play $audioPath", e)
-            release()
+            fail("Couldn't play $audioPath", e)
             false
         }
     }
@@ -106,8 +112,7 @@ internal class ScrubPlayer(private val audioPath: String) {
             lastMoveAt = SystemClock.uptimeMillis()
             true
         } catch (e: Exception) {
-            Log.w(TAG, "Couldn't open $audioPath", e)
-            release()
+            fail("Couldn't open $audioPath", e)
             false
         }
     }
@@ -125,10 +130,23 @@ internal class ScrubPlayer(private val audioPath: String) {
         applyScrub(now)
     }
 
-    /** The finger lifted at [ms]: play on from there, whether or not it was playing before. */
+    /**
+     * The finger lifted at [ms]: play on from there, whether or not it was playing before.
+     * Returns false if it didn't play: the audio failed (already reported to [onFailure]), or the
+     * scrub had already ended (the screen paused it, say on going to the background).
+     */
     fun scrubEnd(ms: Long): Boolean {
-        if (!isScrubbing) return true
+        if (!isScrubbing) return false
         return playFrom(ms)
+    }
+
+    /**
+     * The scrub gesture was cancelled rather than lifted (the strip left the screen, or the
+     * gesture was taken away): leave scrub mode paused, with the playhead where the finger was.
+     * Playing on from a point the finger never let go of would be a surprise.
+     */
+    fun scrubCancel() {
+        if (isScrubbing) pause()
     }
 
     /**
@@ -183,8 +201,7 @@ internal class ScrubPlayer(private val audioPath: String) {
                 try {
                     seekAndStart(scrubTargetMs)
                 } catch (e: Exception) {
-                    Log.w(TAG, "Couldn't scrub $audioPath", e)
-                    release()
+                    fail("Couldn't scrub $audioPath", e)
                 }
             }
             ScrubAudio.PAUSE -> stopAudio()
@@ -218,8 +235,17 @@ internal class ScrubPlayer(private val audioPath: String) {
             val mp = player
             if (mp != null && prepared && mp.isPlaying) mp.pause()
         } catch (e: IllegalStateException) {
+            // Releasing stops it too; the next play makes a new player.
+            Log.w(TAG, "Couldn't pause $audioPath", e)
             release()
         }
+    }
+
+    /** Logs [e], releases the player and reports it to [onFailure]. */
+    private fun fail(message: String, e: Throwable?) {
+        Log.w(TAG, message, e)
+        release()
+        onFailure?.invoke()
     }
 
     /** Reads the player's position into [positionMs], unless it's loading or just seeked. */
@@ -250,8 +276,7 @@ internal class ScrubPlayer(private val audioPath: String) {
                     if (seekMs != null) seekTo(readyPlayer, seekMs)
                     if (start) readyPlayer.start()
                 } catch (e: IllegalStateException) {
-                    Log.w(TAG, "Couldn't start $audioPath", e)
-                    this@ScrubPlayer.release()
+                    fail("Couldn't start $audioPath", e)
                 }
             }
             mp.setOnSeekCompleteListener { seeking = false }
@@ -268,9 +293,9 @@ internal class ScrubPlayer(private val audioPath: String) {
                     }
                 }
             }
-            mp.setOnErrorListener { _, what, extra ->
-                Log.w(TAG, "Playback error $what/$extra for $audioPath")
-                this@ScrubPlayer.release()
+            mp.setOnErrorListener { failedPlayer, what, extra ->
+                // A failed async prepare, or an error while playing or seeking.
+                if (player === failedPlayer) fail("Playback error $what/$extra for $audioPath", null)
                 true
             }
             prepared = false

@@ -77,3 +77,25 @@ internal fun scrubLabelLeft(x: Float, labelWidthPx: Float, gapPx: Float, widthPx
     val left = if (right + labelWidthPx <= widthPx) right else x - gapPx - labelWidthPx
     return left.coerceIn(0f, (widthPx - labelWidthPx).coerceAtLeast(0f))
 }
+
+/** While the playhead moves (playing or scrubbing), TalkBack hears where it is at most this often. */
+internal const val SPOKEN_POSITION_STEP_MS = 10_000L
+
+/**
+ * The playhead position TalkBack is told about (as a state description and range info) for a
+ * playhead at [positionMs]. Parked (paused) it's the position to the second. While [moving]
+ * (playing or scrubbing) it only changes every [stepMs], so a focused timeline isn't
+ * re-announced every second: it's [positionMs] rounded down to a grid of [stepMs] steps from
+ * [anchorMs], the target of the last seek made from that control, so right after a seek the
+ * exact target is spoken.
+ */
+internal fun spokenPositionMs(
+    positionMs: Long,
+    moving: Boolean,
+    anchorMs: Long = 0L,
+    stepMs: Long = SPOKEN_POSITION_STEP_MS,
+): Long {
+    if (!moving) return positionMs.coerceAtLeast(0L) / 1000 * 1000
+    val step = stepMs.coerceAtLeast(1_000L)
+    return (anchorMs + Math.floorDiv(positionMs - anchorMs, step) * step).coerceAtLeast(0L)
+}

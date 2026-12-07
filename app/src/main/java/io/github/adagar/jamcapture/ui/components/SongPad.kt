@@ -18,8 +18,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -260,9 +262,16 @@ fun <T> PadGrid(
 /**
  * The detail strip under the pad grid (DESIGN.md §3, Song pad), for the selected song (the one
  * under the playhead, else the last one played): a play/stop key, [title] (`SONG 02`), the
- * start–end range and how far into the song the playhead ([positionMs], in the recording) is,
- * playing or paused; `0:00` when the playhead is elsewhere. [playing] is true while it plays
- * inside this song.
+ * start–end range and how far into the song the playhead is, playing or paused; `0:00` when the
+ * playhead is elsewhere. [playing] is true while it plays inside this song.
+ *
+ * [playingBetween] is true while it plays with the playhead between songs (this one is the last
+ * it was in): the key shows stop and pauses, the title reads `BETWEEN SONGS` over
+ * `SONG 02 · 12:04 – 16:51`, and the readout shows where the playhead is in the recording.
+ *
+ * [positionMs] reads the playhead in the recording (null when there's none). It's only read by
+ * the readout, a leaf of its own that recomposes once a second, so playback doesn't recompose
+ * the strip.
  */
 @Composable
 fun PadDetailStrip(
@@ -270,13 +279,16 @@ fun PadDetailStrip(
     spokenTitle: String,
     segment: Segment,
     playing: Boolean,
-    positionMs: Long?,
+    positionMs: () -> Long?,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
+    playingBetween: Boolean = false,
 ) {
     val colors = JamTheme.colors
     val type = JamTheme.type
-    val elapsed = elapsedInSegment(segment, positionMs)
+    val between = playingBetween && !playing
+    val live = playing || between
+    val range = "${formatDuration(segment.startMs)} – ${formatDuration(segment.endMs)}"
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -286,32 +298,57 @@ fun PadDetailStrip(
     ) {
         JamKey(
             onClick = onToggle,
-            icon = if (playing) AppIcons.Stop else AppIcons.Play,
-            contentDescription = if (playing) "Pause $spokenTitle" else "Play $spokenTitle",
+            icon = if (live) AppIcons.Stop else AppIcons.Play,
+            contentDescription = when {
+                playing -> "Pause $spokenTitle"
+                between -> "Pause playback"
+                else -> "Play $spokenTitle"
+            },
             size = KeySize.S,
-            active = playing,
+            active = live,
         )
         Column(Modifier.weight(1f)) {
             Text(
-                title.uppercase(Locale.US),
+                if (between) "BETWEEN SONGS" else title.uppercase(Locale.US),
                 style = type.label,
-                color = if (playing) colors.signalText else colors.ink,
+                color = if (live) colors.signalText else colors.ink,
                 maxLines = 1,
             )
             Text(
-                "${formatDuration(segment.startMs)} – ${formatDuration(segment.endMs)}",
+                if (between) "${title.uppercase(Locale.US)} · $range" else range,
                 style = type.caption,
                 color = colors.inkMuted,
                 maxLines = 1,
             )
         }
-        Readout(
-            value = formatDuration(elapsed),
-            style = type.readoutM,
-            color = if (playing) colors.ink else colors.inkMuted,
-            spoken = "Played ${spokenSpan(elapsed)}",
-        )
+        DetailReadout(segment = segment, positionMs = positionMs, between = between, live = live)
     }
+}
+
+/**
+ * The detail strip's readout: how far into [segment] the playhead is or, [between] songs, where
+ * it is in the recording. It reads [positionMs] through a derived state of whole seconds, so it
+ * recomposes once a second while playing, on its own.
+ */
+@Composable
+private fun DetailReadout(segment: Segment, positionMs: () -> Long?, between: Boolean, live: Boolean) {
+    val colors = JamTheme.colors
+    val type = JamTheme.type
+    val currentPosition by rememberUpdatedState(positionMs)
+    val shownSec by remember(segment, between) {
+        derivedStateOf {
+            val position = currentPosition()
+            val ms = if (between) (position ?: 0L).coerceAtLeast(0L) else elapsedInSegment(segment, position)
+            ms / 1000
+        }
+    }
+    val shownMs = shownSec * 1000
+    Readout(
+        value = formatDuration(shownMs),
+        style = type.readoutM,
+        color = if (live) colors.ink else colors.inkMuted,
+        spoken = if (between) "At ${spokenSpan(shownMs)} in the recording" else "Played ${spokenSpan(shownMs)}",
+    )
 }
 
 /**
@@ -375,7 +412,16 @@ private fun SongPadPreviewContent() {
             spokenTitle = "song 2",
             segment = PreviewSongs[1],
             playing = true,
-            positionMs = PreviewSongs[1].startMs + 83_000,
+            positionMs = { PreviewSongs[1].startMs + 83_000 },
+            onToggle = {},
+        )
+        PadDetailStrip(
+            title = "Song 02",
+            spokenTitle = "song 2",
+            segment = PreviewSongs[1],
+            playing = false,
+            playingBetween = true,
+            positionMs = { 1_052_000L },
             onToggle = {},
         )
         PadGrid(PreviewSongs.take(3), columns = 5) { index, bit, padModifier ->

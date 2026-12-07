@@ -29,7 +29,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -49,6 +51,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.adagar.jamcapture.analysis.AnalysisConstants
 import io.github.adagar.jamcapture.analysis.AnalysisScheduler
@@ -235,7 +238,24 @@ private fun SessionContent(session: Session, number: Int, onBack: () -> Unit, mo
 
     // Playback runs freely through the whole recording (it doesn't stop at a song's end).
     val player = remember(session.audioPath) { ScrubPlayer(session.audioPath) }
-    DisposableEffect(player) { onDispose { player.release() } }
+    // Every failure to play, now or later (preparing, scrubbing, a playback error), says so.
+    val cantPlay: () -> Unit = {
+        haptics.reject()
+        toast.show("CAN'T PLAY THIS RECORDING")
+    }
+    val currentCantPlay by rememberUpdatedState(cantPlay)
+    DisposableEffect(player) {
+        player.onFailure = { currentCantPlay() }
+        onDispose {
+            player.onFailure = null
+            player.release()
+        }
+    }
+    // Hidden (another app, the screen off): pause, so an hour of recording doesn't play on
+    // unseen, and the poll loop below stops with it. The playhead stays where it paused.
+    LifecycleStartEffect(player) {
+        onStopOrDispose { player.pause() }
+    }
     LaunchedEffect(state) {
         if (state != AnalysisState.DONE) player.pause()
     }
@@ -252,57 +272,74 @@ private fun SessionContent(session: Session, number: Int, onBack: () -> Unit, mo
         }
     }
 
+    // The playhead moves 20 times a second while playing, so nothing here reads it while
+    // composing: the timeline, scrubber, pad progress and detail readout read it themselves
+    // through [readPlayhead] (while drawing, or in a small leaf), and what depends on it (the
+    // segment under the playhead) is derived, so the screen only recomposes when that changes.
+    val readPlayhead: () -> Long? = remember(player) { { if (player.hasPosition) player.positionMs else null } }
+
     // The segment under the playhead follows the current segments, so when the faders or a
     // re-analysis move them during playback, the highlight follows too.
     val segments = result?.segments.orEmpty()
+    val currentSegments by rememberUpdatedState(segments)
     // The last segment the playhead was in (played, scrubbed into or paused in), for the detail
     // strip while the playhead is in a gap or nothing plays.
     var lastSegment by remember(session.id) { mutableStateOf<Segment?>(null) }
-    val positionMs: Long? = if (player.hasPosition) player.positionMs else null
-    val active = player.isPlaying || player.isScrubbing
-    val underPlayhead = positionMs?.let { segmentAt(segments, it, prefer = matchSegment(segments, lastSegment)) }
+    val underPlayheadState = remember(player, session.id) {
+        derivedStateOf {
+            segmentUnderPlayhead(
+                currentSegments,
+                readPlayhead(),
+                playing = player.isPlaying,
+                last = lastSegment,
+            )
+        }
+    }
+    val underPlayhead = underPlayheadState.value
     SideEffect {
         if (underPlayhead != null && underPlayhead != lastSegment) lastSegment = underPlayhead
     }
+    val active = player.isPlaying || player.isScrubbing
     val playback = PlaybackView(
-        positionMs = positionMs,
+        positionMs = readPlayhead,
         active = active,
         playing = if (active) underPlayhead else null,
+        playingBetween = player.isPlaying && player.hasPosition && underPlayhead == null,
         lastSegment = lastSegment,
     )
 
-    fun cantPlay() {
-        haptics.reject()
-        toast.show("CAN'T PLAY THIS RECORDING")
-    }
-
-    fun playFrom(ms: Long) {
-        if (!player.playFrom(ms)) cantPlay()
-    }
-
-    // A pad (resume = false) or the detail strip's key (resume = true) for [segment].
-    fun press(segment: Segment, resume: Boolean) {
-        val position = if (player.hasPosition) player.positionMs else null
-        val here = position != null &&
-            segmentAt(segments, position, prefer = matchSegment(segments, lastSegment)) == segment
-        when (segmentKeyAction(segment, position, playingHere = player.isPlaying && here, resume = resume)) {
-            SegmentKeyAction.PAUSE -> player.pause()
-            SegmentKeyAction.RESUME -> playFrom(position ?: segment.startMs)
-            SegmentKeyAction.RESTART -> {
-                lastSegment = segment
-                playFrom(segment.startMs)
+    // Remembered, so the same actions (and lambdas) are passed on every pass. Failures are
+    // reported through player.onFailure.
+    val actions = remember(player, session.id) {
+        // A pad (detailKey = false) or the detail strip's key (detailKey = true) for [segment].
+        fun press(segment: Segment, detailKey: Boolean) {
+            val position = readPlayhead()
+            val action = segmentKeyAction(
+                segment,
+                position,
+                playing = player.isPlaying,
+                underPlayhead = underPlayheadState.value,
+                detailKey = detailKey,
+            )
+            when (action) {
+                SegmentKeyAction.PAUSE -> player.pause()
+                SegmentKeyAction.RESUME -> player.playFrom(position ?: segment.startMs)
+                SegmentKeyAction.RESTART -> {
+                    lastSegment = segment
+                    player.playFrom(segment.startMs)
+                }
             }
         }
+        PlaybackActions(
+            onPad = { press(it, detailKey = false) },
+            onDetailKey = { press(it, detailKey = true) },
+            onPlayFrom = { player.playFrom(it) },
+            onScrubStart = { player.scrubStart() },
+            onScrub = { player.scrubTo(it) },
+            onScrubEnd = { player.scrubEnd(it) },
+            onScrubCancel = { player.scrubCancel() },
+        )
     }
-
-    val actions = PlaybackActions(
-        onPad = { press(it, resume = false) },
-        onDetailKey = { press(it, resume = true) },
-        onPlayFrom = { playFrom(it) },
-        onScrubStart = { if (!player.scrubStart()) cantPlay() },
-        onScrub = { player.scrubTo(it) },
-        onScrubEnd = { if (!player.scrubEnd(it)) cantPlay() },
-    )
 
     fun reanalyze() {
         player.pause()
@@ -583,9 +620,10 @@ private fun LazyListScope.doneItems(
     val bits = segments.filter { it.kind == SegmentKind.FRAGMENT }
     val playingNow = playback.playing?.takeIf { it in segments }
     fun isPlaying(segment: Segment) = segment == playingNow
+    // Called while drawing a pad's progress bar, so playback only redraws it.
     fun fractionOf(segment: Segment): Float =
         if (segment.durationMs > 0) {
-            elapsedInSegment(segment, playback.positionMs).toFloat() / segment.durationMs
+            elapsedInSegment(segment, playback.positionMs()).toFloat() / segment.durationMs
         } else {
             0f
         }
@@ -603,12 +641,13 @@ private fun LazyListScope.doneItems(
             score = result.score,
             threshold = settings.threshold,
             playingSegment = playingNow,
-            playheadMs = { playback.positionMs },
+            playheadMs = playback.positionMs,
             playheadActive = playback.active,
             onTapTime = actions.onPlayFrom,
             onScrubStart = actions.onScrubStart,
             onScrub = actions.onScrub,
             onScrubEnd = actions.onScrubEnd,
+            onScrubCancel = actions.onScrubCancel,
         )
     }
 
@@ -643,6 +682,7 @@ private fun LazyListScope.doneItems(
                 spokenTitle = if (isSong) "song $n" else "short bit $n",
                 segment = detail,
                 playing = isPlaying(detail),
+                playingBetween = playback.playingBetween,
                 positionMs = playback.positionMs,
                 onToggle = { actions.onDetailKey(detail) },
                 modifier = Modifier.padding(top = JamSpacing.s3),
@@ -655,12 +695,13 @@ private fun LazyListScope.doneItems(
                 slot = if (isSong) SongPalette.slotForIndex(n - 1) else null,
                 spokenTitle = if (isSong) "Song $n" else "Short bit $n",
                 score = result.score,
-                playheadMs = { playback.positionMs },
+                playheadMs = playback.positionMs,
                 active = playback.active,
                 onPlayFrom = actions.onPlayFrom,
                 onScrubStart = actions.onScrubStart,
                 onScrub = actions.onScrub,
                 onScrubEnd = actions.onScrubEnd,
+                onScrubCancel = actions.onScrubCancel,
                 modifier = Modifier.padding(top = JamSpacing.s2),
             )
         }
@@ -922,19 +963,31 @@ private fun spokenMinutesSeconds(ms: Long): String {
 /** How often the playhead is read from the player while playing or scrubbing. */
 private const val PlaybackPollMs = 50L
 
-/** The playhead as the session body shows it. */
-private class PlaybackView(
-    /** The playhead in the recording, playing or paused; null before anything was played. */
-    val positionMs: Long?,
+/**
+ * The playhead as the session body shows it. Nothing in it changes as the playhead merely
+ * moves, so playback alone doesn't recompose the body: equal values compare equal, and
+ * [positionMs] is one remembered lambda.
+ */
+@Immutable
+private data class PlaybackView(
+    /**
+     * Reads the playhead in the recording, playing or paused; null before anything was played.
+     * It reads the player's state, so call it while drawing or in a small leaf composable: only
+     * that part then updates as the playhead moves.
+     */
+    val positionMs: () -> Long?,
     /** Playing or scrubbing. */
     val active: Boolean,
     /** The segment under the playhead while [active]; it lights up. */
     val playing: Segment?,
+    /** Playing (not scrubbing) with the playhead between segments: the detail key pauses. */
+    val playingBetween: Boolean,
     /** The last segment the playhead was in. */
     val lastSegment: Segment?,
 )
 
-/** What the session body's playback controls do. */
+/** What the session body's playback controls do. Remembered, so it's the same object on every pass. */
+@Immutable
 private class PlaybackActions(
     /** A song or short-bit pad: pause if it's playing there, else play it from its start. */
     val onPad: (Segment) -> Unit,
@@ -946,6 +999,8 @@ private class PlaybackActions(
     val onScrub: (Long) -> Unit,
     /** Play on from where the finger lifted. */
     val onScrubEnd: (Long) -> Unit,
+    /** The drag was cancelled: leave scrub mode paused where the finger was. */
+    val onScrubCancel: () -> Unit,
 )
 
 // endregion
@@ -1040,9 +1095,10 @@ private fun SessionBodyPreview(phase: SessionPhase, playing: Segment? = null, po
         totalMs = PreviewTotalMs,
         settings = SegmenterSettings.DEFAULT,
         playback = PlaybackView(
-            positionMs = if (playing != null) positionMs else null,
+            positionMs = { if (playing != null) positionMs else null },
             active = playing != null,
             playing = playing,
+            playingBetween = false,
             lastSegment = playing,
         ),
         actions = PlaybackActions(
@@ -1052,6 +1108,7 @@ private fun SessionBodyPreview(phase: SessionPhase, playing: Segment? = null, po
             onScrubStart = {},
             onScrub = {},
             onScrubEnd = {},
+            onScrubCancel = {},
         ),
         canShare = phase is SessionPhase.Done,
         onBack = {},

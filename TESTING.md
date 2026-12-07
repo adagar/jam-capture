@@ -11,6 +11,9 @@ App Info on the phone shows the build as `0.1.<build number>`.
 - As it plays, the song (or short bit) it's in **lights up**: its pad gets the orange outline, its block on the timeline is outlined, and the strip under the pads switches to it. Between songs, the last song stays shown.
 - Tap the lit pad to **pause**. The playhead stays on the timeline where it stopped (white or black instead of orange). Tapping another pad starts that song from its beginning.
 - The play key in the strip under the pads (next to `SONG 03`) pauses too, and after a pause it **carries on from where you paused** rather than starting the song again. The number on the right of that strip shows how far into the song you are, paused or playing.
+- **Between songs** (while it plays through talking), that strip says `BETWEEN SONGS`, with the last song's name and times under it and the time in the recording on the right (like `19:41`). Its key is a stop key there: press it to **pause in the talking**. Pressed again once paused, it plays that last song from its start.
+- **Switching to another app or turning the screen off pauses it.** Come back and the playhead is where it stopped; press play to carry on.
+- If the recording can't be played, at the start or partway through, you get a buzz and `CAN'T PLAY THIS RECORDING` instead of silence.
 
 ### The timeline at the top
 - **Tap anywhere** on it to play from that point, even in the middle of talking.
@@ -27,7 +30,10 @@ App Info on the phone shows the build as `0.1.<build number>`.
 - Moving the sensitivity faders while something plays doesn't stop it, and the lit pad follows the song that's playing.
 - The bursts of sound while dragging are short and keep up with your finger, and a slow drag through a quiet part doesn't stutter too much.
 - It pauses by itself at the very end of the recording, and pressing play again works.
-- With TalkBack on, the timeline and the song strip say where the playhead is, and swiping up or down on them moves it (30 seconds on the timeline, 5 seconds on the song strip).
+- With TalkBack on, the timeline and the song strip say where the playhead is, and swiping up or down on them moves it (30 seconds on the timeline, 5 seconds on the song strip). While it plays, they don't repeat the position every second: at most every 10 seconds.
+- Tapping the timeline exactly where one song ends and the next begins lights up the next song straight away.
+- Switching apps (or the screen turning off) in the middle of a drag leaves it paused where your finger was, not stuck making bursts of sound when you come back.
+- Playback stays smooth while scrolling the screen as it plays.
 
 ## Importing recordings
 

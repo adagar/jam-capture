@@ -91,20 +91,52 @@ class ScrubbingTest {
     }
 
     @Test
+    fun `while playing, a boundary belongs to the song that starts there`() {
+        // Played from a tap on the boundary with A selected: B lights up at once.
+        assertSame(songB, segmentUnderPlayhead(segments, 100_000, playing = true, last = songA))
+        // Paused (or scrubbed) onto A's end, A stays selected.
+        assertSame(songA, segmentUnderPlayhead(segments, 100_000, playing = false, last = songA))
+        assertSame(bit, segmentUnderPlayhead(segments, 260_000, playing = false, last = bit))
+        // Playing out of a segment into a gap: nothing under the playhead.
+        assertNull(segmentUnderPlayhead(segments, 260_000, playing = true, last = bit))
+        assertNull(segmentUnderPlayhead(segments, null, playing = false, last = songA))
+    }
+
+    private fun key(
+        segment: Segment,
+        position: Long?,
+        playing: Boolean,
+        under: Segment? = position?.let { segmentAt(segments, it) },
+        detailKey: Boolean,
+    ) = segmentKeyAction(segment, position, playing = playing, underPlayhead = under, detailKey = detailKey)
+
+    @Test
     fun `pads pause their song or start it from the beginning`() {
-        assertEquals(SegmentKeyAction.PAUSE, segmentKeyAction(songA, 50_000, playingHere = true, resume = false))
-        assertEquals(SegmentKeyAction.RESTART, segmentKeyAction(songA, 50_000, playingHere = false, resume = false))
-        assertEquals(SegmentKeyAction.RESTART, segmentKeyAction(songA, null, playingHere = false, resume = false))
+        assertEquals(SegmentKeyAction.PAUSE, key(songA, 50_000, playing = true, detailKey = false))
+        assertEquals(SegmentKeyAction.RESTART, key(songA, 50_000, playing = false, detailKey = false))
+        assertEquals(SegmentKeyAction.RESTART, key(songA, null, playing = false, detailKey = false))
+        // Playing another song, or between songs: start this one.
+        assertEquals(SegmentKeyAction.RESTART, key(songA, 150_000, playing = true, detailKey = false))
+        assertEquals(SegmentKeyAction.RESTART, key(songA, 220_000, playing = true, detailKey = false))
     }
 
     @Test
     fun `the detail key resumes a paused playhead inside its song`() {
-        assertEquals(SegmentKeyAction.PAUSE, segmentKeyAction(songA, 50_000, playingHere = true, resume = true))
-        assertEquals(SegmentKeyAction.RESUME, segmentKeyAction(songA, 50_000, playingHere = false, resume = true))
-        assertEquals(SegmentKeyAction.RESUME, segmentKeyAction(songA, 10_000, playingHere = false, resume = true))
+        assertEquals(SegmentKeyAction.PAUSE, key(songA, 50_000, playing = true, detailKey = true))
+        assertEquals(SegmentKeyAction.RESUME, key(songA, 50_000, playing = false, detailKey = true))
+        assertEquals(SegmentKeyAction.RESUME, key(songA, 10_000, playing = false, detailKey = true))
         // Parked on the song's end, or elsewhere: start the song again.
-        assertEquals(SegmentKeyAction.RESTART, segmentKeyAction(songA, 100_000, playingHere = false, resume = true))
-        assertEquals(SegmentKeyAction.RESTART, segmentKeyAction(songA, 150_000, playingHere = false, resume = true))
-        assertEquals(SegmentKeyAction.RESTART, segmentKeyAction(songA, null, playingHere = false, resume = true))
+        assertEquals(SegmentKeyAction.RESTART, key(songA, 100_000, playing = false, under = songA, detailKey = true))
+        assertEquals(SegmentKeyAction.RESTART, key(songA, 150_000, playing = false, detailKey = true))
+        assertEquals(SegmentKeyAction.RESTART, key(songA, 220_000, playing = false, detailKey = true))
+        assertEquals(SegmentKeyAction.RESTART, key(songA, null, playing = false, detailKey = true))
+    }
+
+    @Test
+    fun `the detail key pauses playback between songs`() {
+        // Playing through the talking after song B, which is still the selected song.
+        assertEquals(SegmentKeyAction.PAUSE, key(songB, 220_000, playing = true, detailKey = true))
+        // Paused there, it plays song B from its start.
+        assertEquals(SegmentKeyAction.RESTART, key(songB, 220_000, playing = false, detailKey = true))
     }
 }

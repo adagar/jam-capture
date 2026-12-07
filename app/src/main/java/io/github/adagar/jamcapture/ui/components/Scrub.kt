@@ -22,8 +22,12 @@ import io.github.adagar.jamcapture.ui.theme.JamColors
  * Tap and horizontal-drag scrubbing on a strip. [timeAt] turns an x position on a strip of the
  * given width into a time. A tap calls [onTap]; a horizontal drag calls [onScrubStart], then
  * [onScrub] with the time under the finger (absolute: the playhead jumps to the finger), then
- * [onScrubEnd] with the last time when the finger lifts or the drag is cancelled.
- * [onDraggingChange] reports whether a drag is under way, for the time label.
+ * [onScrubEnd] with the last time when the finger lifts.
+ *
+ * A drag that doesn't end with the finger lifting (the gesture is cancelled, or the gesture
+ * handler itself is: a key changes, or the strip leaves the composition mid-drag) calls
+ * [onScrubCancel] instead, so the caller always leaves scrub mode; with no [onScrubCancel] it
+ * gets [onScrubEnd]. [onDraggingChange] reports whether a drag is under way, for the time label.
  *
  * Only horizontal drags are taken, so a list around the strip still scrolls vertically.
  */
@@ -35,6 +39,7 @@ internal fun Modifier.scrubGestures(
     onScrubStart: (() -> Unit)?,
     onScrub: ((Long) -> Unit)?,
     onScrubEnd: ((Long) -> Unit)?,
+    onScrubCancel: (() -> Unit)? = null,
     onDraggingChange: (Boolean) -> Unit = {},
 ): Modifier {
     val currentTimeAt by rememberUpdatedState(timeAt)
@@ -42,6 +47,7 @@ internal fun Modifier.scrubGestures(
     val currentOnStart by rememberUpdatedState(onScrubStart)
     val currentOnScrub by rememberUpdatedState(onScrub)
     val currentOnEnd by rememberUpdatedState(onScrubEnd)
+    val currentOnCancel by rememberUpdatedState(onScrubCancel)
     val currentOnDragging by rememberUpdatedState(onDraggingChange)
     val canTap = enabled && onTap != null
     val canDrag = enabled && onScrub != null
@@ -55,28 +61,40 @@ internal fun Modifier.scrubGestures(
         .pointerInput(canDrag) {
             if (!canDrag) return@pointerInput
             var lastMs = 0L
-            fun finish() {
+            var inDrag = false
+            // Ends the drag under way, once: lifted, or cancelled either way.
+            fun finish(lifted: Boolean) {
+                if (!inDrag) return
+                inDrag = false
                 currentOnDragging(false)
-                currentOnEnd?.invoke(lastMs)
+                val cancel = currentOnCancel
+                if (lifted || cancel == null) currentOnEnd?.invoke(lastMs) else cancel()
             }
-            detectHorizontalDragGestures(
-                onDragStart = { offset ->
-                    lastMs = currentTimeAt(offset.x, size.width)
-                    currentOnDragging(true)
-                    currentOnStart?.invoke()
-                    currentOnScrub?.invoke(lastMs)
-                },
-                onDragEnd = { finish() },
-                onDragCancel = { finish() },
-                onHorizontalDrag = { change, _ ->
-                    change.consume()
-                    val ms = currentTimeAt(change.position.x, size.width)
-                    if (ms != lastMs) {
-                        lastMs = ms
-                        currentOnScrub?.invoke(ms)
-                    }
-                },
-            )
+            try {
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        lastMs = currentTimeAt(offset.x, size.width)
+                        inDrag = true
+                        currentOnDragging(true)
+                        currentOnStart?.invoke()
+                        currentOnScrub?.invoke(lastMs)
+                    },
+                    onDragEnd = { finish(lifted = true) },
+                    onDragCancel = { finish(lifted = false) },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        val ms = currentTimeAt(change.position.x, size.width)
+                        if (ms != lastMs) {
+                            lastMs = ms
+                            currentOnScrub?.invoke(ms)
+                        }
+                    },
+                )
+            } finally {
+                // The handler was cancelled mid-drag (a key changed, or the strip left the
+                // composition): onDragCancel doesn't run then, so end the scrub here.
+                finish(lifted = false)
+            }
         }
 }
 
