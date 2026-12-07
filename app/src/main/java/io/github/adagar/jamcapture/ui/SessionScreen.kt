@@ -3,9 +3,7 @@ package io.github.adagar.jamcapture.ui
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.media.MediaPlayer
 import android.net.Uri
-import android.os.SystemClock
 import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -31,8 +29,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -82,11 +80,14 @@ import io.github.adagar.jamcapture.ui.components.PictogramKind
 import io.github.adagar.jamcapture.ui.components.Readout
 import io.github.adagar.jamcapture.ui.components.SessionTimeline
 import io.github.adagar.jamcapture.ui.components.SongPad
+import io.github.adagar.jamcapture.ui.components.SongScrubber
 import io.github.adagar.jamcapture.ui.components.StatusChip
+import io.github.adagar.jamcapture.ui.components.elapsedInSegment
 import io.github.adagar.jamcapture.ui.components.rememberHaptics
 import io.github.adagar.jamcapture.ui.components.rule
 import io.github.adagar.jamcapture.ui.theme.JamSpacing
 import io.github.adagar.jamcapture.ui.theme.JamTheme
+import io.github.adagar.jamcapture.ui.theme.SongPalette
 import io.github.adagar.jamcapture.ui.theme.ThemeMode
 import io.github.adagar.jamcapture.util.formatDuration
 import kotlinx.coroutines.Dispatchers
@@ -232,50 +233,90 @@ private fun SessionContent(session: Session, number: Int, onBack: () -> Unit, mo
         frames?.let { Segmenter.segment(it, settings, totalMs) }
     }
 
-    val player = remember(session.audioPath) { RegionPlayer(session.audioPath) }
+    // Playback runs freely through the whole recording (it doesn't stop at a song's end).
+    val player = remember(session.audioPath) { SessionPlayer(session.audioPath) }
     DisposableEffect(player) { onDispose { player.release() } }
     LaunchedEffect(state) {
-        if (state != AnalysisState.DONE) player.stop()
+        if (state != AnalysisState.DONE) player.pause()
     }
-    val playingSegment = player.playing
-    LaunchedEffect(player, playingSegment) {
-        val segment = playingSegment ?: return@LaunchedEffect
-        while (true) {
-            val position = player.poll() ?: break
-            if (position >= segment.endMs) {
-                player.stop()
-                break
-            }
-            delay(100)
+    val currentTotalMs by rememberUpdatedState(totalMs)
+    val running = player.isPlaying || player.isScrubbing
+    LaunchedEffect(player, running) {
+        if (!running) return@LaunchedEffect
+        while (player.isPlaying || player.isScrubbing) {
+            player.poll()
+            // The end of the recording (as the timeline knows it): pause there.
+            val end = currentTotalMs
+            if (player.isPlaying && end > 0 && player.positionMs >= end) player.pauseAt(end)
+            delay(PlaybackPollMs)
         }
     }
-    // The song shown in the detail strip once playback stops.
-    var lastPlayed by remember(session.id) { mutableStateOf<Segment?>(null) }
 
-    fun toggle(segment: Segment) {
-        if (player.isPlaying(segment)) {
-            player.stop()
-        } else if (player.play(segment)) {
-            lastPlayed = segment
-        } else {
-            haptics.reject()
-            toast.show("CAN'T PLAY THIS RECORDING")
+    // The segment under the playhead follows the current segments, so when the faders or a
+    // re-analysis move them during playback, the highlight follows too.
+    val segments = result?.segments.orEmpty()
+    // The last segment the playhead was in (played, scrubbed into or paused in), for the detail
+    // strip while the playhead is in a gap or nothing plays.
+    var lastSegment by remember(session.id) { mutableStateOf<Segment?>(null) }
+    val positionMs: Long? = if (player.hasPosition) player.positionMs else null
+    val active = player.isPlaying || player.isScrubbing
+    val underPlayhead = positionMs?.let { segmentAt(segments, it, prefer = matchSegment(segments, lastSegment)) }
+    SideEffect {
+        if (underPlayhead != null && underPlayhead != lastSegment) lastSegment = underPlayhead
+    }
+    val playback = PlaybackView(
+        positionMs = positionMs,
+        active = active,
+        playing = if (active) underPlayhead else null,
+        lastSegment = lastSegment,
+    )
+
+    fun cantPlay() {
+        haptics.reject()
+        toast.show("CAN'T PLAY THIS RECORDING")
+    }
+
+    fun playFrom(ms: Long) {
+        if (!player.playFrom(ms)) cantPlay()
+    }
+
+    // A pad (resume = false) or the detail strip's key (resume = true) for [segment].
+    fun press(segment: Segment, resume: Boolean) {
+        val position = if (player.hasPosition) player.positionMs else null
+        val here = position != null &&
+            segmentAt(segments, position, prefer = matchSegment(segments, lastSegment)) == segment
+        when (segmentKeyAction(segment, position, playingHere = player.isPlaying && here, resume = resume)) {
+            SegmentKeyAction.PAUSE -> player.pause()
+            SegmentKeyAction.RESUME -> playFrom(position ?: segment.startMs)
+            SegmentKeyAction.RESTART -> {
+                lastSegment = segment
+                playFrom(segment.startMs)
+            }
         }
     }
+
+    val actions = PlaybackActions(
+        onPad = { press(it, resume = false) },
+        onDetailKey = { press(it, resume = true) },
+        onPlayFrom = { playFrom(it) },
+        onScrubStart = { if (!player.scrubStart()) cantPlay() },
+        onScrub = { player.scrubTo(it) },
+        onScrubEnd = { if (!player.scrubEnd(it)) cantPlay() },
+    )
 
     fun reanalyze() {
-        player.stop()
+        player.pause()
         AnalysisScheduler.enqueue(context, session.id, force = true)
         toast.show("FINDING SONGS AGAIN")
     }
 
     fun share() {
         val loadedFrames = frames ?: return
-        val segments = result?.segments.orEmpty()
+        val shareSegments = segments
         val shareSettings = settings
         scope.launch {
             try {
-                shareAnalysis(context, toast, session, loadedFrames, segments, shareSettings)
+                shareAnalysis(context, toast, session, loadedFrames, shareSegments, shareSettings)
             } catch (e: Exception) {
                 Log.w(TAG, "Couldn't share the analysis", e)
                 toast.show("CAN'T SHARE THE ANALYSIS")
@@ -298,18 +339,12 @@ private fun SessionContent(session: Session, number: Int, onBack: () -> Unit, mo
         phase = phase,
         totalMs = totalMs,
         settings = settings,
-        playing = playingSegment,
-        positionMs = player.positionMs,
-        lastPlayed = lastPlayed,
+        playback = playback,
+        actions = actions,
         canShare = frames != null,
         onBack = onBack,
         onReanalyze = { reanalyze() },
         onShare = { share() },
-        onToggle = { toggle(it) },
-        onTimelineTap = { timeMs ->
-            val hit = result?.segments?.firstOrNull { timeMs >= it.startMs && timeMs < it.endMs }
-            if (hit != null) toggle(hit) else player.stop()
-        },
         onSettingsChange = { transform -> settings = transform(settings) },
         onSettingsChangeFinished = { SegmenterPrefs.save(context, settings) },
         onResetSettings = {
@@ -371,15 +406,12 @@ private fun SessionBody(
     phase: SessionPhase,
     totalMs: Long,
     settings: SegmenterSettings,
-    playing: Segment?,
-    positionMs: Long,
-    lastPlayed: Segment?,
+    playback: PlaybackView,
+    actions: PlaybackActions,
     canShare: Boolean,
     onBack: () -> Unit,
     onReanalyze: () -> Unit,
     onShare: () -> Unit,
-    onToggle: (Segment) -> Unit,
-    onTimelineTap: (Long) -> Unit,
     onSettingsChange: ((SegmenterSettings) -> SegmenterSettings) -> Unit,
     onSettingsChangeFinished: () -> Unit,
     onResetSettings: () -> Unit,
@@ -493,13 +525,10 @@ private fun SessionBody(
                 result = phase.result,
                 totalMs = totalMs,
                 settings = settings,
-                playing = playing,
-                positionMs = positionMs,
-                lastPlayed = lastPlayed,
+                playback = playback,
+                actions = actions,
                 bitsExpanded = bitsExpanded,
                 onToggleBits = { bitsExpanded = !bitsExpanded },
-                onToggle = onToggle,
-                onTimelineTap = onTimelineTap,
                 onSettingsChange = onSettingsChange,
                 onSettingsChangeFinished = onSettingsChangeFinished,
                 onResetSettings = onResetSettings,
@@ -541,13 +570,10 @@ private fun LazyListScope.doneItems(
     result: SegmentationResult,
     totalMs: Long,
     settings: SegmenterSettings,
-    playing: Segment?,
-    positionMs: Long,
-    lastPlayed: Segment?,
+    playback: PlaybackView,
+    actions: PlaybackActions,
     bitsExpanded: Boolean,
     onToggleBits: () -> Unit,
-    onToggle: (Segment) -> Unit,
-    onTimelineTap: (Long) -> Unit,
     onSettingsChange: ((SegmenterSettings) -> SegmenterSettings) -> Unit,
     onSettingsChangeFinished: () -> Unit,
     onResetSettings: () -> Unit,
@@ -555,21 +581,19 @@ private fun LazyListScope.doneItems(
     val segments = result.segments
     val songs = segments.filter { it.kind == SegmentKind.SONG }
     val bits = segments.filter { it.kind == SegmentKind.FRAGMENT }
-    fun isPlaying(segment: Segment) = segmentIsPlaying(playing, positionMs, segment)
+    val playingNow = playback.playing?.takeIf { it in segments }
+    fun isPlaying(segment: Segment) = segment == playingNow
     fun fractionOf(segment: Segment): Float =
         if (segment.durationMs > 0) {
-            ((positionMs - segment.startMs).toFloat() / segment.durationMs).coerceIn(0f, 1f)
+            elapsedInSegment(segment, playback.positionMs).toFloat() / segment.durationMs
         } else {
             0f
         }
 
-    val playingNow = segments.firstOrNull { isPlaying(it) }
-    // The detail strip follows the playing song, else the last one played, else song 01.
+    // The selected song: the one under the playhead while playing, else the last one played or
+    // scrubbed into (also while the playhead is in a gap), else song 01.
     val detail = playingNow
-        ?: lastPlayed?.let { last ->
-            segments.firstOrNull { it == last }
-                ?: segments.firstOrNull { it.kind == last.kind && last.startMs >= it.startMs && last.startMs < it.endMs }
-        }
+        ?: matchSegment(segments, playback.lastSegment)
         ?: songs.firstOrNull()
 
     item("timeline") {
@@ -579,8 +603,12 @@ private fun LazyListScope.doneItems(
             score = result.score,
             threshold = settings.threshold,
             playingSegment = playingNow,
-            playheadMs = { if (playing != null) positionMs else null },
-            onTapTime = onTimelineTap,
+            playheadMs = { playback.positionMs },
+            playheadActive = playback.active,
+            onTapTime = actions.onPlayFrom,
+            onScrubStart = actions.onScrubStart,
+            onScrub = actions.onScrub,
+            onScrubEnd = actions.onScrubEnd,
         )
     }
 
@@ -597,7 +625,7 @@ private fun LazyListScope.doneItems(
                 SongPad(
                     number = index + 1,
                     segment = song,
-                    onClick = { onToggle(song) },
+                    onClick = { actions.onPad(song) },
                     playing = songPlaying,
                     progress = { if (songPlaying) fractionOf(song) else 0f },
                     modifier = padModifier,
@@ -607,18 +635,33 @@ private fun LazyListScope.doneItems(
     }
 
     if (detail != null) {
+        val isSong = detail.kind == SegmentKind.SONG
+        val n = (if (isSong) songs else bits).indexOf(detail) + 1
         item("detail") {
-            val isSong = detail.kind == SegmentKind.SONG
-            val list = if (isSong) songs else bits
-            val n = list.indexOf(detail) + 1
             PadDetailStrip(
                 title = if (isSong) "SONG ${twoDigits(n)}" else "BIT ${twoDigits(n)}",
                 spokenTitle = if (isSong) "song $n" else "short bit $n",
                 segment = detail,
                 playing = isPlaying(detail),
-                elapsedMs = positionMs,
-                onToggle = { onToggle(detail) },
+                positionMs = playback.positionMs,
+                onToggle = { actions.onDetailKey(detail) },
                 modifier = Modifier.padding(top = JamSpacing.s3),
+            )
+        }
+        // Scrubbing within the selected song; playback carries on past its end after release.
+        item("song-scrubber") {
+            SongScrubber(
+                segment = detail,
+                slot = if (isSong) SongPalette.slotForIndex(n - 1) else null,
+                spokenTitle = if (isSong) "Song $n" else "Short bit $n",
+                score = result.score,
+                playheadMs = { playback.positionMs },
+                active = playback.active,
+                onPlayFrom = actions.onPlayFrom,
+                onScrubStart = actions.onScrubStart,
+                onScrub = actions.onScrub,
+                onScrubEnd = actions.onScrubEnd,
+                modifier = Modifier.padding(top = JamSpacing.s2),
             )
         }
     }
@@ -638,7 +681,7 @@ private fun LazyListScope.doneItems(
                     SongPad(
                         number = index + 1,
                         segment = bit,
-                        onClick = { onToggle(bit) },
+                        onClick = { actions.onPad(bit) },
                         slot = null,
                         playing = bitPlaying,
                         progress = { if (bitPlaying) fractionOf(bit) else 0f },
@@ -876,136 +919,34 @@ private fun spokenMinutesSeconds(ms: Long): String {
 
 // region Playback
 
-/**
- * Whether [segment] is the one playing. Also true for the slice under the playhead when the
- * sliders moved its edges, so the same song stays lit.
- */
-private fun segmentIsPlaying(playing: Segment?, positionMs: Long, segment: Segment): Boolean {
-    val current = playing ?: return false
-    return current == segment ||
-        (current.kind == segment.kind && positionMs >= segment.startMs && positionMs < segment.endMs)
-}
+/** How often the playhead is read from the player while playing or scrubbing. */
+private const val PlaybackPollMs = 50L
 
-/** Plays one slice of the session at a time. Main thread only. */
-private class RegionPlayer(private val audioPath: String) {
-    /** The slice being played, or null. */
-    var playing by mutableStateOf<Segment?>(null)
-        private set
+/** The playhead as the session body shows it. */
+private class PlaybackView(
+    /** The playhead in the recording, playing or paused; null before anything was played. */
+    val positionMs: Long?,
+    /** Playing or scrubbing. */
+    val active: Boolean,
+    /** The segment under the playhead while [active]; it lights up. */
+    val playing: Segment?,
+    /** The last segment the playhead was in. */
+    val lastSegment: Segment?,
+)
 
-    /** Last known playback position in the recording, updated by [poll]. */
-    var positionMs by mutableLongStateOf(0L)
-        private set
-
-    private var player: MediaPlayer? = null
-    private var prepared = false
-
-    /** Slice to start once the player finishes preparing (prepare runs off the main thread). */
-    private var pending: Segment? = null
-    private var seekStartedAt = 0L
-    private var seeking = false
-
-    /** Whether [segment] is playing. Also true for the slice under the playhead if the sliders moved the edges. */
-    fun isPlaying(segment: Segment): Boolean = segmentIsPlaying(playing, positionMs, segment)
-
-    /** Starts playing [segment] from its start. Returns false if the audio couldn't be played. */
-    fun play(segment: Segment): Boolean {
-        return try {
-            val mp = player ?: createPlayer()
-            positionMs = segment.startMs
-            playing = segment
-            if (prepared) startAt(mp, segment) else pending = segment
-            true
-        } catch (e: Exception) {
-            Log.w(TAG, "Couldn't play $audioPath", e)
-            release()
-            false
-        }
-    }
-
-    private fun startAt(mp: MediaPlayer, segment: Segment) {
-        pending = null
-        seeking = true
-        seekStartedAt = SystemClock.uptimeMillis()
-        mp.seekTo(segment.startMs, MediaPlayer.SEEK_CLOSEST)
-        mp.start()
-    }
-
-    /** Creates the player and starts preparing it in the background; [play] resumes once it's ready. */
-    private fun createPlayer(): MediaPlayer {
-        val mp = MediaPlayer()
-        try {
-            mp.setDataSource(audioPath)
-            mp.setOnPreparedListener { readyPlayer ->
-                if (player !== readyPlayer) return@setOnPreparedListener // released meanwhile
-                prepared = true
-                val next = pending
-                if (next != null && playing != null) {
-                    try {
-                        startAt(readyPlayer, next)
-                    } catch (e: IllegalStateException) {
-                        Log.w(TAG, "Couldn't start $audioPath", e)
-                        this@RegionPlayer.release()
-                    }
-                }
-            }
-            mp.setOnSeekCompleteListener { seeking = false }
-            mp.setOnCompletionListener { this@RegionPlayer.stop() }
-            mp.setOnErrorListener { _, what, extra ->
-                Log.w(TAG, "Playback error $what/$extra for $audioPath")
-                this@RegionPlayer.release()
-                true
-            }
-            prepared = false
-            mp.prepareAsync()
-        } catch (e: Exception) {
-            mp.release()
-            throw e
-        }
-        player = mp
-        return mp
-    }
-
-    /** Refreshes [positionMs]. Returns null when nothing is playing. */
-    fun poll(): Long? {
-        val mp = player ?: return null
-        if (playing == null) return null
-        if (!prepared) return positionMs // still loading
-        // Right after a seek the reported position can still be the old one.
-        if (seeking && SystemClock.uptimeMillis() - seekStartedAt < 1_000L) return positionMs
-        return try {
-            val position = mp.currentPosition.toLong()
-            positionMs = position
-            position
-        } catch (e: IllegalStateException) {
-            null
-        }
-    }
-
-    fun stop() {
-        try {
-            val mp = player
-            if (mp != null && prepared && mp.isPlaying) mp.pause()
-        } catch (e: IllegalStateException) {
-            release()
-        }
-        pending = null
-        playing = null
-    }
-
-    fun release() {
-        val mp = player
-        player = null
-        prepared = false
-        pending = null
-        playing = null
-        seeking = false
-        try {
-            mp?.release()
-        } catch (e: Exception) {
-            Log.w(TAG, "Couldn't release the player", e)
-        }
-    }
-}
+/** What the session body's playback controls do. */
+private class PlaybackActions(
+    /** A song or short-bit pad: pause if it's playing there, else play it from its start. */
+    val onPad: (Segment) -> Unit,
+    /** The detail strip's key: pause if it's playing there, resume from a paused playhead inside it, else play from its start. */
+    val onDetailKey: (Segment) -> Unit,
+    /** Play from a time in the recording (a tap on the timeline or the song scrubber). */
+    val onPlayFrom: (Long) -> Unit,
+    val onScrubStart: () -> Unit,
+    val onScrub: (Long) -> Unit,
+    /** Play on from where the finger lifted. */
+    val onScrubEnd: (Long) -> Unit,
+)
 
 // endregion
 
@@ -1098,15 +1039,24 @@ private fun SessionBodyPreview(phase: SessionPhase, playing: Segment? = null, po
         phase = phase,
         totalMs = PreviewTotalMs,
         settings = SegmenterSettings.DEFAULT,
-        playing = playing,
-        positionMs = positionMs,
-        lastPlayed = playing,
+        playback = PlaybackView(
+            positionMs = if (playing != null) positionMs else null,
+            active = playing != null,
+            playing = playing,
+            lastSegment = playing,
+        ),
+        actions = PlaybackActions(
+            onPad = {},
+            onDetailKey = {},
+            onPlayFrom = {},
+            onScrubStart = {},
+            onScrub = {},
+            onScrubEnd = {},
+        ),
         canShare = phase is SessionPhase.Done,
         onBack = {},
         onReanalyze = {},
         onShare = {},
-        onToggle = {},
-        onTimelineTap = {},
         onSettingsChange = {},
         onSettingsChangeFinished = {},
         onResetSettings = {},

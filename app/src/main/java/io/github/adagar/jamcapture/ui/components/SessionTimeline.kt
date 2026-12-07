@@ -1,7 +1,6 @@
 package io.github.adagar.jamcapture.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -13,8 +12,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -24,12 +25,15 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -58,6 +62,9 @@ private val TimelineScoreColumn = 2.dp
 private const val TimelineTickMs = 5 * 60_000L
 private const val TimelineLabelMs = 15 * 60_000L
 
+/** TalkBack's adjust gestures move the session playhead about this much. */
+private const val TimelineAccessibilityStepMs = 30_000L
+
 /**
  * The session timeline (DESIGN.md §3, Timeline): a time ruler over a sunken bed holding the
  * song-likeness [score], the songs and short bits in [segments], the [threshold] line and the
@@ -66,7 +73,13 @@ private const val TimelineLabelMs = 15 * 60_000L
  * Songs are numbered and coloured in order (song 01 takes slot 1). Each song tints the score
  * behind it and has a block in the song lane along the bottom; short bits are hatched.
  * [playingSegment] (one of [segments]) gets a signal outline, and [playheadMs] is read while
- * drawing, so playback only redraws. [onTapTime] gets the time under a tap.
+ * drawing, so playback only redraws. The playhead is drawn whenever [playheadMs] gives a time:
+ * in signal while [playheadActive] (playing or scrubbing), in ink when paused.
+ *
+ * [onTapTime] gets the time under a tap (play from there). A horizontal drag scrubs:
+ * [onScrubStart], then [onScrub] with the time under the finger, then [onScrubEnd] on release;
+ * meanwhile a time label rides beside the playhead and each segment edge crossed gives a
+ * haptic tick. TalkBack can seek in 30 s steps.
  *
  * With no segments it's an empty bed (with a ruler if [totalMs] is known), and [overlay] is
  * drawn centred in the bed, for the queued and analyzing states.
@@ -80,7 +93,11 @@ fun SessionTimeline(
     threshold: Float? = null,
     playingSegment: Segment? = null,
     playheadMs: () -> Long? = { null },
+    playheadActive: Boolean = false,
     onTapTime: ((Long) -> Unit)? = null,
+    onScrubStart: (() -> Unit)? = null,
+    onScrub: ((Long) -> Unit)? = null,
+    onScrubEnd: ((Long) -> Unit)? = null,
     overlay: @Composable BoxScope.() -> Unit = {},
 ) {
     val colors = JamTheme.colors
@@ -95,12 +112,28 @@ fun SessionTimeline(
         val text = textMeasurer.measure("0:00", rulerStyle)
         with(density) { max(TimelineMinRulerHeight.toPx(), text.size.height.toFloat()).toDp() }
     }
-    val description = remember(segments, totalMs) { timelineDescription(segments, totalMs) }
+    val canSeek = onTapTime != null && totalMs > 0
+    val description = remember(segments, totalMs, canSeek) { timelineDescription(segments, totalMs, canSeek) }
     val songs = remember(segments) { segments.filter { it.kind == SegmentKind.SONG } }
-    val currentOnTap by rememberUpdatedState(onTapTime)
+    val haptics = rememberHaptics()
     val currentTotalMs by rememberUpdatedState(totalMs)
+    val currentSegments by rememberUpdatedState(segments)
     // Read while drawing, so a moving playhead redraws without rebuilding the drawing cache.
     val currentPlayhead by rememberUpdatedState(playheadMs)
+    val currentActive by rememberUpdatedState(playheadActive)
+    var dragging by remember { mutableStateOf(false) }
+    // The last scrub time, to tick when a drag crosses a segment edge; -1 at the start of a drag.
+    val lastScrubMs = remember { longArrayOf(-1L) }
+
+    // Spoken position, to the second.
+    val positionSec = playheadMs()?.let { it.coerceIn(0L, totalMs.coerceAtLeast(0L)) / 1000 }
+    val spokenPosition = remember(positionSec, totalMs) {
+        if (positionSec == null || totalMs <= 0) {
+            null
+        } else {
+            "Playhead at ${spokenSpan(positionSec * 1000)} of ${spokenSpan(totalMs, coarse = true)}"
+        }
+    }
 
     Box(
         modifier
@@ -112,28 +145,49 @@ fun SessionTimeline(
                 .fillMaxSize()
                 .semantics {
                     contentDescription = description
+                    if (spokenPosition != null) stateDescription = spokenPosition
                     val tap = onTapTime
+                    if (tap != null && totalMs > 0) {
+                        progressBarRangeInfo = ProgressBarRangeInfo(
+                            current = ((positionSec ?: 0L) * 1000).toFloat(),
+                            range = 0f..totalMs.toFloat(),
+                            steps = accessibilitySteps(totalMs, TimelineAccessibilityStepMs),
+                        )
+                        setProgress(label = "Seek") { target ->
+                            tap(target.toLong().coerceIn(0L, totalMs))
+                            true
+                        }
+                    }
                     if (tap != null && songs.isNotEmpty()) {
                         customActions = songs.mapIndexed { i, song ->
-                            val verb = if (song == playingSegment) "Stop" else "Play"
-                            CustomAccessibilityAction("$verb song ${i + 1}") {
+                            CustomAccessibilityAction("Play song ${i + 1}") {
                                 tap(song.startMs)
                                 true
                             }
                         }
                     }
                 }
-                .pointerInput(onTapTime != null) {
-                    if (onTapTime == null) return@pointerInput
-                    detectTapGestures { offset ->
-                        val width = size.width
-                        val total = currentTotalMs
-                        if (width > 0 && total > 0) {
-                            val fraction = (offset.x / width).coerceIn(0f, 1f)
-                            currentOnTap?.invoke((fraction * total).toLong())
+                .scrubGestures(
+                    enabled = canSeek,
+                    timeAt = { x, width -> timeAtX(x, width.toFloat(), 0L, currentTotalMs) },
+                    onTap = onTapTime,
+                    onScrubStart = onScrubStart?.let { start ->
+                        {
+                            lastScrubMs[0] = -1L
+                            start()
                         }
-                    }
-                }
+                    },
+                    onScrub = onScrub?.let { scrub ->
+                        { ms: Long ->
+                            val last = lastScrubMs[0]
+                            if (last >= 0 && crossesSegmentEdge(last, ms, currentSegments)) haptics.tick()
+                            lastScrubMs[0] = ms
+                            scrub(ms)
+                        }
+                    },
+                    onScrubEnd = onScrubEnd,
+                    onDraggingChange = { dragging = it },
+                )
                 .drawWithCache {
                     val w = size.width
                     val h = size.height
@@ -335,18 +389,17 @@ fun SessionTimeline(
                             style = Stroke(hairline),
                         )
 
-                        // Playhead: ink, 2dp, with a small triangle head; it stops above the lane.
+                        // Playhead: 2dp with a small triangle head, signal while playing or
+                        // scrubbing, ink when paused; it stops above the lane. While dragging,
+                        // the time rides beside it.
                         val playhead = currentPlayhead()
                         if (playhead != null && totalMs > 0) {
-                            val x = xOf(playhead).coerceIn(1.dp.toPx(), w - 1.dp.toPx())
-                            drawLine(colors.ink, Offset(x, bedTop), Offset(x, laneTop), strokeWidth = 2.dp.toPx())
-                            val half = 4.dp.toPx()
-                            playheadPath.reset()
-                            playheadPath.moveTo(x - half, bedTop)
-                            playheadPath.lineTo(x + half, bedTop)
-                            playheadPath.lineTo(x, bedTop + 6.dp.toPx())
-                            playheadPath.close()
-                            drawPath(playheadPath, colors.ink)
+                            val x = xOf(playhead.coerceIn(0L, totalMs)).coerceIn(1.dp.toPx(), w - 1.dp.toPx())
+                            drawPlayhead(x, bedTop, laneTop, colors, active = currentActive || dragging, path = playheadPath)
+                            if (dragging) {
+                                val label = textMeasurer.measure(formatDuration(playhead), laneStyle)
+                                drawScrubLabel(label, x, bedTop + 4.dp.toPx(), colors)
+                            }
                         }
                     }
                 },
@@ -379,7 +432,7 @@ private fun rulerLabel(ms: Long, totalMs: Long): String {
 }
 
 /** "Timeline, 1 hour 2 minutes, 5 songs. Song 1, 3:12 to 7:40. …" */
-private fun timelineDescription(segments: List<Segment>, totalMs: Long): String {
+private fun timelineDescription(segments: List<Segment>, totalMs: Long, canSeek: Boolean): String {
     val songs = segments.filter { it.kind == SegmentKind.SONG }
     val bits = segments.size - songs.size
     return buildString {
@@ -396,7 +449,7 @@ private fun timelineDescription(segments: List<Segment>, totalMs: Long): String 
             append(" Song ${i + 1}, ${formatDuration(song.startMs)} to ${formatDuration(song.endMs)}.")
         }
         if (bits == 1) append(" 1 short bit.") else if (bits > 1) append(" $bits short bits.")
-        if (songs.isNotEmpty()) append(" Tap a song to play it.")
+        if (canSeek) append(" Tap to play from there, drag to scrub.")
     }
 }
 
@@ -438,7 +491,11 @@ private fun SessionTimelinePreviewContent() {
             threshold = 0.30f,
             playingSegment = PreviewSegments[2],
             playheadMs = { 1_150_000L },
+            playheadActive = true,
             onTapTime = {},
+            onScrubStart = {},
+            onScrub = {},
+            onScrubEnd = {},
         )
         SessionTimeline(totalMs = PreviewTotalMs) {
             DotProgress(progress = 0.4f)

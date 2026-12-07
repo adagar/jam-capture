@@ -53,7 +53,8 @@ All colours come from `JamColors`. There is no dynamic colour (Material You is t
 | `tlSongSelected` | slot colour + 2dp `signal` outline outside a 1dp `ground` gap | Song being played or edited |
 | `tlFragment` | `inkMuted` 45° hatching, 1dp lines 4dp apart | Short bits; hatching, not just a lighter colour, so they read without colour |
 | `tlThreshold` | `ink` at 70%, 1dp, dashed 4dp/4dp | With a `THR 30` tag at the right end |
-| `tlPlayhead` | `ink`, 2dp, with an 8dp downward triangle at the top | Ink, not orange, so it stays visible over a song block. It stops at the song lane so lane numbers stay readable |
+| `tlPlayhead` | 2dp, with an 8dp downward triangle at the top: `signal` while playing or scrubbing, `ink` when paused | In the light theme a `signal` playhead keeps a 1dp `ink` edge on each side, since `signal` alone is too faint for a thin line there. On the session timeline it stops at the song lane so lane numbers stay readable |
+| `tlScrubTag` | the time in `label`, `ink` on a `ground` patch, beside the playhead | Shown only while a finger drags the playhead; like the `THR 30` tag. Flips to the playhead's left near the right edge |
 
 **Song palette.** Each song gets one of six slots: a muted colour plus a pattern, so songs can be told apart by colour *or* by pattern. The slot follows the song everywhere: its timeline block, its pad, its library page. Until songs can be named (milestone 6, the slice editor), a session's suggested songs take slots in order (song 01 → slot 1, song 07 → slot 1 again). Once named, a `Song` stores its slot, picked as the least-used slot when it's created, so "Velvet Morning" looks the same in every session.
 
@@ -160,8 +161,24 @@ Full width, 120dp tall on the session screen (168dp in the slice editor), `tlBed
 3. Song tints over the score (`tlSong` 18%) and fragment hatching.
 4. **Song lane** (20dp strip at the bottom): a block per song in its slot colour and pattern, with its number (`01`, `02`… in `label`, `onSong`, on a 2dp patch of plain fill so the pattern never crosses the digits) when the block is at least 24dp wide. Fragments in the lane are grey-hatched.
 5. Threshold dashed line with a `THR 30` tag (`label`, on a `ground` patch) at the right end.
-6. Playhead.
-Tap a block to play it (as today). Content description lists the songs: "Timeline, 1 hour 2 minutes, 5 songs. Song 1, 3:12 to 7:40…".
+6. Playhead (`tlPlayhead`), drawn whenever there is a position: `signal` while playing or scrubbing, `ink` when paused, so a paused playhead stays where it stopped.
+
+Interaction (on the session screen, once songs are found):
+- **Tap** plays from the time under the finger, whatever is there (song, talking or a short bit). Song pads are the way to start a song from its beginning.
+- **Horizontal drag scrubs.** The playhead jumps to the finger (not relative to where it was) and follows it, with the time beside it (`tlScrubTag`: `19:41`, `M:SS` under an hour, `H:MM:SS` over). You hear short bursts of audio as it moves (§4, Session); holding still goes quiet. Letting go plays on from there. Only horizontal drags are taken, so the screen still scrolls vertically over the timeline.
+- **Haptic:** a `CLOCK_TICK` each time the drag crosses a song or short-bit edge.
+- Before songs are found (queued, finding, failed) the timeline doesn't scrub.
+
+TalkBack: the content description lists the songs: "Timeline, 1 hour 2 minutes, 5 songs. Song 1, 3:12 to 7:40… Tap to play from there, drag to scrub.", the state says where the playhead is ("Playhead at 19 minutes 41 seconds of 1 hour 2 minutes"), it's adjustable in 30 s steps (range info plus set progress, which plays from there) and has a "Play song N" action per song.
+
+### Song scrubber (`SongScrubber`)
+
+A zoomed strip for the selected song (or short bit), under the detail strip. Full width, 16dp ruler + 64dp `sunken` bed, 1dp `edge` outline, square corners.
+- **Bars:** the song-likeness score for just that song's span, stretched to the full width (the max of the frames under each column, columns at least 2dp, 1dp gaps once they're 4dp wide). Bars are filled with the song's slot colour and pattern, continuous across bars; a short bit's bars are `rule` with the grey hatching.
+- **Ruler:** times from the song's start (`0:00 0:30 1:00 … 4:47`), the end label at the right edge as on the timeline. The label step is the finest of 15 s / 30 s / 1 min / 2 min (then 5, 10, 15, 30 min) whose labels don't collide, with minor ticks between (5 s / 10 s / 15 s / 30 s…).
+- **Playhead:** as on the timeline (`tlPlayhead`), full bed height, shown while the playhead is inside the song; while dragging, the time from the song's start beside it (`1:20`).
+- **Tap or drag** scrubs within the song, clamped to its start and end, with the same audio snippets as the timeline. Letting go plays on, past the song's end if it gets there.
+- TalkBack: "Song 3 position, 1 minute 20 seconds of 4 minutes 47 seconds", adjustable in 5 s steps.
 
 ### List row (`JamRow`)
 
@@ -174,12 +191,12 @@ Songs on the session screen (and later takes in the library) are a **grid of pad
 - **Strip** (bottom 32%, `surface`): duration on the left in Plex Mono 600 13sp (`4:47`), number on the right in `readoutM` (`02`). The number sits bottom-right, where the eye looks for it.
 States:
 - **Idle:** as above. Tap plays the song from its start.
-- **Playing:** a 3dp `signal` outline outside a 1dp `ground` gap; a 28dp `ground` disc centred in the colour zone holds a stop glyph in `ink`; the strip shows playback progress as a 3dp `signal` bar along its top edge. Tap stops.
+- **Playing** (the playhead is inside this song and playing; a pad lights up as playback runs into it): a 3dp `signal` outline outside a 1dp `ground` gap; a 28dp `ground` disc centred in the colour zone holds a stop glyph in `ink`; the strip shows playback progress as a 3dp `signal` bar along its top edge. Tap pauses (the playhead stays put).
 - **Selected** (long-press, used by the slice editor in milestone 6): 2dp `ink` outline, no glyph.
 - **Pressed:** colour zone darkens by the `songPattern` overlay at full opacity for 50ms.
-Under the grid, a **detail strip** for the playing (or last played) song: `SONG 02` (`label`), `12:04 – 16:51` (`caption`) and a play/stop `KeySize.S` key, so start and end times are still visible.
-Short bits get the same pad, smaller (5 columns), with a grey-hatched colour zone, inside the collapsible `SHORT BITS` section.
-TalkBack: each pad is one node, "Song 2, 12:04 to 16:51, 4 minutes 47 seconds", with the action "Play" or "Stop".
+Under the grid, a **detail strip** for the selected song: the one under the playhead while playing, else the last one played or scrubbed into (also while the playhead is between songs), else song 01. It shows `SONG 02` (`label`), `12:04 – 16:51` (`caption`), a play/stop `KeySize.S` key and, on the right, how far into the song the playhead is (`readoutM`, playing or paused; `0:00` when the playhead is elsewhere). Its key pauses while the song plays; when paused with the playhead inside the song it **resumes from the playhead** (so a pause, or a scrub, isn't lost); otherwise it plays the song from its start. The pads themselves always start from the beginning. Under the strip sits the **song scrubber** (`SongScrubber`).
+Short bits get the same pad, smaller (5 columns), with a grey-hatched colour zone, inside the collapsible `SHORT BITS` section. They behave the same way.
+TalkBack: each pad is one node, "Song 2, 12:04 to 16:51, 4 minutes 47 seconds", with the action "Play" or "Pause".
 
 ### Pictogram (`Pictogram`)
 
@@ -318,7 +335,11 @@ Wireframes are 40 characters wide (one character ≈ 9dp). `[ ]` = key, `( )` = 
  │▦▦▦▦▦▦▦│
  │6:18 05│
  └───────┘
- [■] SONG 02   12:04 – 16:51               <- detail strip
+ [■] SONG 02   12:04 – 16:51        1:20   <- detail strip
+ 0:00    1:00    2:00    3:00         4:47
+ ┌──────────────────────────────────────┐
+ │▅▇▇▆▇▇▇▇▅▇▇▇▇▇┃▇▆▇▇▇▇▃▇▇▇▇▇▆▇▇▇▇▇▅▃▁  │  <- song scrubber, song 02's
+ └──────────────────────────────────────┘     colour and pattern
  SHORT BITS 02                        [⌄]
  ────────────────────────────────────────
  SENSITIVITY                     [RESET]
@@ -334,6 +355,8 @@ Wireframes are 40 characters wide (one character ≈ 9dp). `[ ]` = key, `( )` = 
 - **Pending:** timeline area shows an empty bed with `QUEUED` lamp chip centred; body "Waiting to find songs. It runs in the background."
 - **Analyzing:** a 30-cell dot progress bar in the bed (cells light left to right) and `FINDING` + `40 %` in `readoutL`; caption "You can leave this screen."
 - **Done:** as drawn. No songs: the three-pads pictogram, `00` in the header and "Try a lower threshold or a shorter MIN SONG."
+- **Playback runs through the whole session.** Whatever starts it (a pad, the detail key, a tap on the timeline or the song scrubber, letting go after a scrub), it plays on through talking, short bits and the next song to the end of the recording, and pauses there. The song or bit under the playhead lights up as it plays (its pad, its lane block, the detail strip and the song scrubber follow it); in a gap the last one stays selected. If the faders or a re-analysis move the songs while it plays, playback carries on and the highlights follow the new songs under the playhead. Leaving the screen stops it and forgets the playhead; analysis starting again pauses it.
+- **Scrubbing** (top timeline or song scrubber): the playhead and its time follow the finger at once. The audio follows in short bursts: at most every 120 ms, and only when the finger has moved more than 150 ms of audio since the last burst, it jumps there and plays; holding still for 250 ms goes quiet until the finger moves again. Letting go plays on from there, whether or not it was playing before.
 - **Failed / unreadable:** alert lamp, `COULDN'T ANALYZE`, a wide `[TRY AGAIN]` key.
 - Re-analyze and share CSV move out of the overflow menu into the top bar (their labels are in the content descriptions and shown on long press).
 - Fader steps and ranges stay as in `SegmenterSettings` (threshold 5–90% step 1, gap 2–30s step 1, min song 0:20–5:00 step 5s, pad 0–10s step 0.5).
@@ -389,7 +412,7 @@ Wireframes are 40 characters wide (one character ≈ 9dp). `[ ]` = key, `( )` = 
 
 **Motion.** Mechanical and short: keys drop in 50ms and spring back in 80ms; lamps snap on/off (no fades); meter segments update at the meter's rate with no smoothing beyond the peak fall-off; screen changes are an instant cut or a 120ms horizontal slide. With "Remove animations" on (`Settings.Global.ANIMATOR_DURATION_SCALE == 0`), blinking lamps go steady and slides become cuts.
 
-**Haptics.** `KEYBOARD_TAP` on every key press; `CLOCK_TICK` per fader or jog step; `CONFIRM` when recording starts and when a take is saved; `REJECT` when an action fails. Use `View.performHapticFeedback` so the system haptics setting is respected.
+**Haptics.** `KEYBOARD_TAP` on every key press; `CLOCK_TICK` per fader or jog step, and each time a scrub on the timeline crosses a song or short-bit edge; `CONFIRM` when recording starts and when a take is saved; `REJECT` when an action fails. Use `View.performHapticFeedback` so the system haptics setting is respected.
 
 **Voice.**
 - Legends: one or two words, uppercase, verbs for actions (`STOP`, `SPLIT`, `SAVE AS TAKE`), nouns for places (`SESSIONS`).

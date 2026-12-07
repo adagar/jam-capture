@@ -65,12 +65,12 @@ private const val SongPadZoneWeight = 0.68f
  * pattern over a surface strip with the duration on the left and the [number] on the right.
  * Pass `slot = null` for a short bit: grey hatching instead of a song colour.
  *
- * Tap plays or stops ([onClick]). [playing] adds a signal ring outside a ground gap, a stop
+ * Tap plays from the start or pauses ([onClick]). [playing] adds a signal ring outside a ground gap, a stop
  * glyph and a progress bar along the top of the strip, filled to [progress] (0..1, read while
  * drawing). [selected] (long-press, [onLongClick]) gives a 2dp ink outline. [compact] is for
  * the smaller 5-column short-bit grid.
  *
- * TalkBack reads it as one node: "Song 2, 12:04 to 16:51, 4 minutes 47 seconds", action Play/Stop.
+ * TalkBack reads it as one node: "Song 2, 12:04 to 16:51, 4 minutes 47 seconds", action Play/Pause.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -147,7 +147,7 @@ fun SongPad(
                 role = Role.Button
                 if (selected) this.selected = true
                 // `this.` picks the semantics actions over the parameters of the same names.
-                this.onClick(label = if (playing) "Stop" else "Play") {
+                this.onClick(label = if (playing) "Pause" else "Play") {
                     click()
                     true
                 }
@@ -258,8 +258,11 @@ fun <T> PadGrid(
 }
 
 /**
- * The detail strip under the pad grid (DESIGN.md §3, Song pad), for the playing or last played
- * song: a play/stop key, [title] (`SONG 02`), the start–end range and the time played so far.
+ * The detail strip under the pad grid (DESIGN.md §3, Song pad), for the selected song (the one
+ * under the playhead, else the last one played): a play/stop key, [title] (`SONG 02`), the
+ * start–end range and how far into the song the playhead ([positionMs], in the recording) is,
+ * playing or paused; `0:00` when the playhead is elsewhere. [playing] is true while it plays
+ * inside this song.
  */
 @Composable
 fun PadDetailStrip(
@@ -267,13 +270,13 @@ fun PadDetailStrip(
     spokenTitle: String,
     segment: Segment,
     playing: Boolean,
-    elapsedMs: Long,
+    positionMs: Long?,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = JamTheme.colors
     val type = JamTheme.type
-    val elapsed = if (playing) (elapsedMs - segment.startMs).coerceIn(0L, segment.durationMs) else 0L
+    val elapsed = elapsedInSegment(segment, positionMs)
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -284,7 +287,7 @@ fun PadDetailStrip(
         JamKey(
             onClick = onToggle,
             icon = if (playing) AppIcons.Stop else AppIcons.Play,
-            contentDescription = if (playing) "Stop $spokenTitle" else "Play $spokenTitle",
+            contentDescription = if (playing) "Pause $spokenTitle" else "Play $spokenTitle",
             size = KeySize.S,
             active = playing,
         )
@@ -372,7 +375,7 @@ private fun SongPadPreviewContent() {
             spokenTitle = "song 2",
             segment = PreviewSongs[1],
             playing = true,
-            elapsedMs = PreviewSongs[1].startMs + 83_000,
+            positionMs = PreviewSongs[1].startMs + 83_000,
             onToggle = {},
         )
         PadGrid(PreviewSongs.take(3), columns = 5) { index, bit, padModifier ->

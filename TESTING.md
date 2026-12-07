@@ -4,6 +4,31 @@ Each build of `main` is published as a GitHub release, and its notes include the
 
 App Info on the phone shows the build as `0.1.<build number>`.
 
+## Scrubbing
+
+### Playing through the session
+- Playing no longer stops at the end of a song. Tap a song pad: it plays the song from its start and **carries on** through the talking, short bits and the next song, to the end of the recording.
+- As it plays, the song (or short bit) it's in **lights up**: its pad gets the orange outline, its block on the timeline is outlined, and the strip under the pads switches to it. Between songs, the last song stays shown.
+- Tap the lit pad to **pause**. The playhead stays on the timeline where it stopped (white or black instead of orange). Tapping another pad starts that song from its beginning.
+- The play key in the strip under the pads (next to `SONG 03`) pauses too, and after a pause it **carries on from where you paused** rather than starting the song again. The number on the right of that strip shows how far into the song you are, paused or playing.
+
+### The timeline at the top
+- **Tap anywhere** on it to play from that point, even in the middle of talking.
+- **Drag sideways** along it: the playhead jumps to your finger and follows it, with the time shown next to it (like `19:41`), and you hear short bursts of the recording as you move. Hold your finger still and it goes quiet; move again and it plays again. Let go and it plays on from there, even if it was paused before.
+- You feel a small tick each time your finger passes the start or end of a song or short bit.
+- Dragging up and down over the timeline still scrolls the screen.
+
+### The song scrubber
+- Under the strip with `SONG 03` there's a new **strip for just that song**, in its colour and pattern, with times from `0:00` to the song's length along the top.
+- Tap or drag on it to move around inside the song, the same way as on the timeline. The time shown next to your finger counts from the song's start (`1:20`). You can't drag past the song's start or end, but after you let go it plays on into whatever comes next.
+- Dragging the top timeline into another song switches this strip to that song.
+
+### Worth checking
+- Moving the sensitivity faders while something plays doesn't stop it, and the lit pad follows the song that's playing.
+- The bursts of sound while dragging are short and keep up with your finger, and a slow drag through a quiet part doesn't stutter too much.
+- It pauses by itself at the very end of the recording, and pressing play again works.
+- With TalkBack on, the timeline and the song strip say where the playhead is, and swiping up or down on them moves it (30 seconds on the timeline, 5 seconds on the song strip).
+
 ## Importing recordings
 
 ### Sessions list
