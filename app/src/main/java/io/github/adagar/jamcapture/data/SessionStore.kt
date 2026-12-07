@@ -18,8 +18,18 @@ object SessionStore {
     private const val TAG = "SessionStore"
     private const val MIN_DURATION_US = 1_000_000L
 
-    /** Serializes finalizing, so a stop and a recovery can't process the same file at once. */
+    /**
+     * Serializes adding sessions (finalizing, recovery and imports), so a stop, a recovery and an
+     * import can't process the same file or claim the same start time at once.
+     */
     private val mutex = Mutex()
+
+    /**
+     * Runs [block] holding the lock that finalizing a recording holds. For other code that adds
+     * sessions (see [SessionImporter]): check for a duplicate start time and insert inside it.
+     * Keep it short; a recording being stopped waits for it.
+     */
+    suspend fun <T> withSessionLock(block: suspend () -> T): T = mutex.withLock { block() }
 
     /**
      * Repackages [inProgress] as .m4a and records it in the database.
@@ -73,7 +83,11 @@ object SessionStore {
         }
     }
 
-    /** Saves any recording that was cut off by a crash or the system. Returns how many were recovered. */
+    /**
+     * Saves any recording that was cut off by a crash or the system. Returns how many were recovered.
+     * Imported copies live in a subfolder that [RecordingFiles.interrupted] doesn't list, so they're
+     * never touched here.
+     */
     suspend fun recoverInterrupted(context: Context): Int {
         // A session whose repackaging failed keeps its raw .aac as its audio. That file is
         // saved, not interrupted, and must never be touched by recovery.
@@ -91,6 +105,10 @@ object SessionStore {
         return recovered
     }
 
+    /**
+     * Deletes a session with its audio and features. For an imported session that's the app's copy;
+     * the original file it was imported from is never touched.
+     */
     suspend fun delete(context: Context, session: Session) = withContext(Dispatchers.IO) {
         runCatching { AnalysisScheduler.cancel(context, session.id) }
             .onFailure { Log.w(TAG, "Couldn't cancel analysis of session ${session.id}", it) }

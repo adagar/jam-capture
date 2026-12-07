@@ -100,6 +100,15 @@ object AppIcons {
         }
     }
 
+    /** An arrow pointing down into an open tray: import recordings. */
+    val Import: ImageVector by lazy {
+        stroked("Jam.Import") {
+            moveTo(12f, 3f); lineTo(12f, 15f)
+            moveTo(7f, 10f); lineTo(12f, 15f); lineTo(17f, 10f)
+            moveTo(4f, 13f); lineTo(4f, 20f); lineTo(20f, 20f); lineTo(20f, 13f)
+        }
+    }
+
     /** Plus. */
     val Add: ImageVector by lazy {
         stroked("Jam.Add") {

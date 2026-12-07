@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -33,6 +34,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.adagar.jamcapture.data.SessionImporter
+import io.github.adagar.jamcapture.data.summary
 import io.github.adagar.jamcapture.recording.RecorderState
 import io.github.adagar.jamcapture.recording.RecorderStatus
 import io.github.adagar.jamcapture.ui.AppIcons
@@ -123,6 +126,15 @@ fun JamCaptureApp(themeMode: ThemeMode, onCycleTheme: () -> Unit) {
     var openSessionId by rememberSaveable { mutableLongStateOf(NO_SESSION) }
     val tab = Tab.entries[selected]
     val toast = LocalJamToast.current
+
+    // An import started from Sessions finishes in the background; say how it went on whatever
+    // screen is showing (or when the app comes back to the front).
+    val importResult by SessionImporter.result.collectAsStateWithLifecycle()
+    LaunchedEffect(importResult) {
+        val result = importResult ?: return@LaunchedEffect
+        toast.show(result.summary())
+        SessionImporter.acknowledge(result)
+    }
 
     val sessionId = openSessionId
     if (sessionId != NO_SESSION) {

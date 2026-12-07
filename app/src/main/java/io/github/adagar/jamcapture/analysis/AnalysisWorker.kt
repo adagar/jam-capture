@@ -28,6 +28,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 
 /**
  * Analyzes one session: decodes its audio, runs YAMNet on every 0.5 s frame and
@@ -123,7 +124,11 @@ class AnalysisWorker(
 
         YamnetClassifier(applicationContext).use { classifier ->
             AudioDecoder.open(File(session.audioPath)).use { decoder ->
-                val decimator = Decimator()
+                // Made on the first chunk, from the rate the decoder actually produces (which can
+                // differ from the container's): 48 kHz for the app's own recordings, often
+                // 44.1 kHz for imports.
+                var converter: SampleRateConverter? = null
+                var converterRate = 0
                 val windower = FrameWindower { index, window, rmsDb ->
                     val scores = classifier.classify(window)
                     frames += FrameFeatures(
@@ -138,7 +143,17 @@ class AnalysisWorker(
                 // progress is published from this loop between decoder iterations.
                 var positionUs = 0L
                 val onChunk: (ShortArray, Int, Long) -> Unit = { samples, length, chunkUs ->
-                    windower.push(decimator.process(samples, length))
+                    val rate = decoder.sampleRate
+                    val convert = converter ?: converterFor(rate).also {
+                        converter = it
+                        converterRate = rate
+                    }
+                    if (rate != converterRate) {
+                        throw IOException(
+                            "Sample rate changed from $converterRate Hz to $rate Hz partway through the audio",
+                        )
+                    }
+                    windower.push(convert.process(samples, length))
                     positionUs = chunkUs
                 }
 

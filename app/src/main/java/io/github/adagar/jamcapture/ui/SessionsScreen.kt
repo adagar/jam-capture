@@ -1,7 +1,10 @@
 package io.github.adagar.jamcapture.ui
 
+import android.content.ActivityNotFoundException
 import android.media.MediaPlayer
 import android.util.Log
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -31,6 +34,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -44,11 +49,15 @@ import io.github.adagar.jamcapture.analysis.SegmenterPrefs
 import io.github.adagar.jamcapture.analysis.featuresFileFor
 import io.github.adagar.jamcapture.data.AnalysisState
 import io.github.adagar.jamcapture.data.AppDatabase
+import io.github.adagar.jamcapture.data.ImportProgress
 import io.github.adagar.jamcapture.data.Session
+import io.github.adagar.jamcapture.data.SessionImporter
 import io.github.adagar.jamcapture.data.SessionStore
+import io.github.adagar.jamcapture.ui.components.DotProgress
 import io.github.adagar.jamcapture.ui.components.JamDialog
 import io.github.adagar.jamcapture.ui.components.JamKey
 import io.github.adagar.jamcapture.ui.components.JamTopBar
+import io.github.adagar.jamcapture.ui.components.KeySize
 import io.github.adagar.jamcapture.ui.components.KeyStyle
 import io.github.adagar.jamcapture.ui.components.LampState
 import io.github.adagar.jamcapture.ui.components.LocalJamToast
@@ -169,6 +178,15 @@ fun SessionsScreen(
     val sessions by sessionsFlow.collectAsStateWithLifecycle(initialValue = null)
     val player = remember { SessionPlayer() }
     var pendingDelete by remember { mutableStateOf<PendingDelete?>(null) }
+    val importProgress by SessionImporter.progress.collectAsStateWithLifecycle()
+    // The import runs in its own scope and carries on if this screen goes away; MainActivity
+    // shows its summary toast when it's done.
+    val pickRecordings = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty() && !SessionImporter.start(context, uris)) {
+            haptics.reject()
+            toast.show("An import is already running")
+        }
+    }
 
     DisposableEffect(Unit) { onDispose { player.stop() } }
 
@@ -176,7 +194,18 @@ fun SessionsScreen(
         sessions = sessions,
         themeMode = themeMode,
         playingId = player.playingId,
+        importProgress = importProgress,
         onCycleTheme = onCycleTheme,
+        onImport = {
+            try {
+                pickRecordings.launch(arrayOf("audio/*"))
+            } catch (e: ActivityNotFoundException) {
+                Log.w("SessionsScreen", "No app to pick files with", e)
+                haptics.reject()
+                toast.show("Can't open files on this phone")
+            }
+        },
+        onStopImport = { SessionImporter.stop() },
         onOpen = { session ->
             if (player.playingId != null) player.stop()
             onOpenSession(session.id)
@@ -246,7 +275,10 @@ private fun SessionsContent(
     sessions: List<Session>?,
     themeMode: ThemeMode,
     playingId: Long?,
+    importProgress: ImportProgress?,
     onCycleTheme: () -> Unit,
+    onImport: () -> Unit,
+    onStopImport: () -> Unit,
     onOpen: (Session) -> Unit,
     onPlay: (Session) -> Unit,
     onDelete: (Session, Int) -> Unit,
@@ -278,17 +310,25 @@ private fun SessionsContent(
                 )
             }
             JamKey(
+                onClick = onImport,
+                icon = AppIcons.Import,
+                contentDescription = "Import recordings",
+                enabled = importProgress == null,
+            )
+            JamKey(
                 onClick = onCycleTheme,
                 icon = AppIcons.Theme,
                 contentDescription = "Theme: ${themeMode.legend.lowercase()}. Tap to change",
             )
         }
 
+        if (importProgress != null) ImportPanel(importProgress, onStop = onStopImport)
+
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
                 // Loading takes a moment at most; show the bare panel rather than a spinner.
                 sessions == null -> Unit
-                sessions.isEmpty() -> EmptySessions()
+                sessions.isEmpty() -> EmptySessions(onImport = onImport, importEnabled = importProgress == null)
                 else -> LazyColumn(Modifier.fillMaxSize()) {
                     items(sessions, key = { it.id }) { session ->
                         val number = numbers[session.id] ?: 0
@@ -309,8 +349,58 @@ private fun SessionsContent(
     }
 }
 
+/**
+ * The import in progress, ruled off above the list: `IMPORTING 03 / 12`, the current file's name
+ * and how far its copy has got, with a key to stop.
+ */
 @Composable
-private fun EmptySessions() {
+private fun ImportPanel(progress: ImportProgress, onStop: () -> Unit) {
+    val colors = JamTheme.colors
+    val type = JamTheme.type
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.ground)
+            .rule(colors.rule)
+            .padding(horizontal = JamSpacing.gutter, vertical = JamSpacing.s3),
+        verticalArrangement = Arrangement.spacedBy(JamSpacing.s2),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(JamSpacing.s3),
+        ) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clearAndSetSemantics {
+                        contentDescription = "Importing recording ${progress.index} of ${progress.total}"
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(JamSpacing.s2),
+            ) {
+                Text("IMPORTING", style = type.label.copy(fontWeight = FontWeight.SemiBold), color = colors.ink)
+                Readout(value = twoDigits(progress.index), style = type.readoutM)
+                Text("/", style = type.label, color = colors.inkMuted)
+                Readout(value = twoDigits(progress.total), style = type.readoutM)
+            }
+            JamKey(onClick = onStop, icon = AppIcons.Stop, contentDescription = "Stop importing")
+        }
+        Text(
+            progress.fileName.ifEmpty { "Getting ready" },
+            style = type.caption,
+            color = colors.inkMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        DotProgress(
+            progress = progress.fileFraction,
+            contentDescription = "Copying ${progress.fileName}",
+        )
+    }
+}
+
+@Composable
+private fun EmptySessions(onImport: () -> Unit, importEnabled: Boolean) {
     val colors = JamTheme.colors
     val type = JamTheme.type
     Column(
@@ -323,10 +413,16 @@ private fun EmptySessions() {
         Pictogram(PictogramKind.TapeReel, Modifier.size(160.dp))
         Readout(value = "", ghost = "00", style = type.readoutL, spoken = "0 sessions")
         Text(
-            "No sessions yet. Record one from REC.",
+            "No sessions yet. Record one from REC, or import recordings you already have.",
             style = type.body,
             color = colors.inkMuted,
             textAlign = TextAlign.Center,
+        )
+        JamKey(
+            onClick = onImport,
+            label = "IMPORT RECORDINGS",
+            size = KeySize.Wide,
+            enabled = importEnabled,
         )
     }
 }
@@ -427,7 +523,7 @@ private val previewSessions: List<Session> = listOf(
     Triple(3_733_000L, 58_000_000L, "Unprocessed"),
     Triple(3_520_000L, 54_000_000L, "Standard"),
     Triple(4_202_000L, 63_000_000L, "Unprocessed"),
-    Triple(2_710_000L, 41_000_000L, "Recovered"),
+    Triple(2_710_000L, 33_000_000L, "Imported"),
     Triple(3_302_000L, 50_000_000L, "Unprocessed"),
 ).mapIndexed { index, (duration, size, source) ->
     Session(
@@ -448,13 +544,27 @@ private val previewStatuses: List<SessionStatus> = listOf(
     doneStatus(0),
 )
 
+private val previewImport = ImportProgress(
+    index = 3,
+    total = 12,
+    fileName = "Band practice 2026-08-10.m4a",
+    bytesCopied = 14_000_000L,
+    bytesTotal = 33_000_000L,
+    imported = 2,
+    skipped = 0,
+    duplicates = 0,
+)
+
 @Composable
-private fun SessionsListPreviewContent() {
+private fun SessionsListPreviewContent(importProgress: ImportProgress? = null) {
     SessionsContent(
         sessions = previewSessions,
         themeMode = ThemeMode.DARK,
         playingId = previewSessions[2].id,
+        importProgress = importProgress,
         onCycleTheme = {},
+        onImport = {},
+        onStopImport = {},
         onOpen = {},
         onPlay = {},
         onDelete = { _, _ -> },
@@ -470,7 +580,10 @@ private fun EmptySessionsPreviewContent(mode: ThemeMode) {
         sessions = emptyList(),
         themeMode = mode,
         playingId = null,
+        importProgress = null,
         onCycleTheme = {},
+        onImport = {},
+        onStopImport = {},
         onOpen = {},
         onPlay = {},
         onDelete = { _, _ -> },
@@ -488,6 +601,12 @@ private fun SessionsListDarkPreview() {
 @Composable
 private fun SessionsListLightPreview() {
     JamTheme(ThemeMode.LIGHT) { SessionsListPreviewContent() }
+}
+
+@Preview(name = "Sessions, importing", widthDp = 360, heightDp = 720)
+@Composable
+private fun SessionsImportingPreview() {
+    JamTheme(ThemeMode.DARK) { SessionsListPreviewContent(previewImport) }
 }
 
 @Preview(name = "No sessions, dark", widthDp = 360, heightDp = 720)

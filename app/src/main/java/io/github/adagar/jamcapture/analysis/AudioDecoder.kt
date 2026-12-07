@@ -10,8 +10,9 @@ import java.io.IOException
 import java.nio.ByteOrder
 
 /**
- * Decodes a session's audio (.m4a, or raw ADTS .aac) to 16-bit mono PCM with the
- * platform decoder, a chunk at a time.
+ * Decodes a session's audio (the app's own .m4a or raw ADTS .aac, or an imported file in any
+ * format the phone can decode) to 16-bit mono PCM with the platform decoder, a chunk at a time,
+ * at whatever sample rate the audio has: [sampleRate] says which.
  *
  * Drive it with [step] (one decoder iteration per call, so the caller can do
  * suspending work such as publishing progress between iterations) or with
@@ -24,8 +25,6 @@ class AudioDecoder private constructor(
 ) : Closeable {
 
     companion object {
-        /** The only rate the analysis supports: [Decimator] turns 48 kHz into 16 kHz. */
-        const val EXPECTED_SAMPLE_RATE = 48_000
         private const val TIMEOUT_US = 10_000L
 
         /**
@@ -69,8 +68,13 @@ class AudioDecoder private constructor(
         }
     }
 
-    /** Sample rate of the decoded audio. Updated when the decoder reports its output format. */
-    var sampleRate: Int = trackFormat.getIntegerOr(MediaFormat.KEY_SAMPLE_RATE, EXPECTED_SAMPLE_RATE)
+    /**
+     * Sample rate of the decoded audio in Hz. Starts as the container's rate (0 if it has none) and
+     * follows the decoder's output format, which can differ (HE-AAC decodes at twice the rate the
+     * container states). It's settled, and positive, whenever [step] calls its callback: read it
+     * there, on the first chunk, to set up sample-rate conversion.
+     */
+    var sampleRate: Int = trackFormat.getIntegerOr(MediaFormat.KEY_SAMPLE_RATE, 0)
         private set
 
     /** Channels in the decoded audio (downmixed to mono before reaching the callback). */
@@ -198,9 +202,7 @@ class AudioDecoder private constructor(
     }
 
     private fun checkFormat() {
-        if (sampleRate != EXPECTED_SAMPLE_RATE) {
-            throw IOException("Audio is $sampleRate Hz; analysis needs $EXPECTED_SAMPLE_RATE Hz recordings")
-        }
+        if (sampleRate <= 0) throw IOException("Decoder reported a sample rate of $sampleRate Hz")
         if (channelCount < 1) throw IOException("Decoder reported $channelCount channels")
         formatChecked = true
     }

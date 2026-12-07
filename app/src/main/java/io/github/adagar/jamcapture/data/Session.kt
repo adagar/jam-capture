@@ -13,7 +13,7 @@ data class Session(
     /** Absolute path of the session's audio (.m4a, or .aac if repackaging failed). */
     val audioPath: String,
     val sizeBytes: Long,
-    /** Which microphone mode was used, e.g. "Unprocessed" or "Standard". */
+    /** Which microphone mode was used, e.g. "Unprocessed" or "Standard"; "Recovered" or "Imported" otherwise. */
     val audioSource: String,
     val analysisState: String = AnalysisState.PENDING,
 )

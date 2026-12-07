@@ -30,10 +30,10 @@ One native Android app, with everything on the phone and no server.
 
 When a recording is saved (and at app start, for any session still waiting), a WorkManager job (`AnalysisWorker`, running in the foreground with a progress notification, one session at a time):
 
-1. Decodes the audio (`AudioDecoder`: `MediaExtractor` + `MediaCodec`) and converts 48 kHz to 16 kHz (`Decimator`, a 79-tap anti-aliasing filter).
+1. Decodes the audio (`AudioDecoder`: `MediaExtractor` + `MediaCodec`) at whatever rate it has and converts it to 16 kHz. The converter is picked on the first decoded chunk from the decoder's actual output rate (`converterFor`): the `Decimator` (a 79-tap anti-aliasing filter) for the app's own 48 kHz recordings, a `Resampler` for other rates such as 44.1 kHz imports. A rate change partway through fails the analysis.
 2. Cuts it into 0.5 s frames (`FrameWindower`). For each frame it measures the RMS level and runs **YAMNet** (`yamnet.tflite`, LiteRT) on the 0.975 s window centered on the frame.
 3. Reduces YAMNet's 521 class scores to two numbers (`YamnetClasses`): **music** is the highest score among Music, every instrument and genre class, and singing; **speech** is the highest among talking-type classes (speech, conversation, chatter, laughter…). Bells and tuning forks are left out of music so tuning doesn't count as playing.
-4. Saves the frames to `session-<startedAt>.features` next to the audio (`FeatureFile`, binary, written atomically).
+4. Saves the frames to `session-<startedAt>.features` (or `import-<startedAt>.features`) next to the audio (`FeatureFile`, binary, written atomically).
 
 Sensitivity changes reuse that file, so they're instant and never re-analyze the audio. A session's `analysisState` (pending, running, done, failed) is stored in the database; failed sessions are retried from the session screen rather than automatically.
 
@@ -42,6 +42,18 @@ The pure-Kotlin parts (`Decimator`, `FrameWindower`, `FeatureFile`, `Segmenter`)
 ```bash
 ./gradlew -p analysis-core test
 ```
+
+## Importing recordings
+
+Existing recordings (for example the phone recorder app's AAC `.m4a` files, 44.1 kHz) are imported from the Sessions screen (`SessionImporter`):
+
+1. The system document picker (`OpenMultipleDocuments`, `audio/*`) returns content URIs. The app reads them once and doesn't keep URI permissions.
+2. For each file: name and size from `OpenableColumns`; length and recording date from `MediaMetadataRetriever` (`METADATA_KEY_DATE`, an MP4's `creation_time`, e.g. `20260810T230014.000Z`); a `MediaExtractor` check that it has an audio track at least 1 s long. With no usable date, the start is the document's last-modified time minus its length, then now.
+3. A file whose start time already has a session is skipped as a duplicate, so importing again is harmless. Files are skipped (with a reason) when there isn't room for the copy plus 100 MB.
+4. The bytes are **copied** (64 KB at a time, cancellable) into `recordings/imported/` as a `.part` file, then renamed to `import-<startedAt>.<ext>`, a session is inserted with source `Imported`, and analysis is queued. The duplicate check, rename and insert run under `SessionStore`'s lock, which finalizing a recording also holds.
+5. Imports run one file at a time in an app-wide coroutine scope, so they survive leaving the screen, and publish their progress as a `StateFlow`; the summary is shown as a toast. If the process dies partway, the rest simply isn't imported; leftover `.part` files are deleted at the next start.
+
+Imports live in a **separate folder** because crash recovery (`RecordingFiles.interrupted`) treats any `.aac` in the top-level recordings folder as a cut-off recording; it never looks in subfolders. Playback, features files (`import-<startedAt>.features` next to the copy), the CSV export and deleting work the same as for recordings; deleting removes the copy, never the original.
 
 ## Segmenter
 
@@ -89,4 +101,4 @@ Suggestions aren't stored; they're recomputed from the per-frame numbers and the
 6. **Slice editor:** draggable edges on the timeline, split, merge, add and delete, saving takes as standalone clips. Built in the new style.
 7. **Song library + compare:** takes by song, A/B playback, notes and rating, sharing. Built in the new style.
 
-Later ideas: suggest a slice's song name by comparing key and tempo with earlier takes, tempo trends, backup to Google Drive, importing recordings from another device.
+Later ideas: suggest a slice's song name by comparing key and tempo with earlier takes, tempo trends, backup to Google Drive.

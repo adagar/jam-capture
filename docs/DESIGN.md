@@ -239,6 +239,7 @@ Replace Android `Toast` with an in-app bar above the nav: 48dp, `ink` fill, `gro
 | add | plus, 14dp |
 | more/expand | chevron down (for `SHORT BITS`) |
 | theme | 16dp circle outline, left half filled |
+| import | arrow pointing down into a tray open at the top (45° chevron) |
 
 The notification icon (`ic_stat_record.xml`) keeps the ring-and-dot shape, redrawn on the same grid: 2dp ring, 10dp dot.
 
@@ -292,7 +293,8 @@ Wireframes are 40 characters wide (one character ≈ 9dp). `[ ]` = key, `( )` = 
 - Session number = chronological rank (oldest is 01), shown zero-padded. The date moves to the caption.
 - Each row is 88dp tall; the whole row opens the session; the play key and delete key are separate 48dp targets.
 - Header count (`12`) in `readoutM`.
-- Empty state: the tape-reel pictogram, a ghost readout `00` and "No sessions yet. Record one from REC."
+- Empty state: the tape-reel pictogram, a ghost readout `00`, "No sessions yet. Record one from REC, or import recordings you already have." and a wide `IMPORT RECORDINGS` key.
+- The top bar has an **import key** (S, import glyph, "Import recordings") before the theme key; it opens the document picker for audio files. While an import runs, a ruled panel above the list shows `IMPORTING` (`label`) with `03 / 12` (`readoutM`), the current file name (`caption`), a `DotProgress` for that file's copy and a stop key. When it's done, a toast sums it up: `IMPORTED 10 · 2 ALREADY HERE`, `IMPORTED 9 · 1 SKIPPED: TOO SHORT`. Imported sessions show `Imported` as their source.
 - Delete opens a `JamDialog`: `DELETE SESSION 07?` / "The 1:02:13 recording will be deleted for good." / `[CANCEL] [DELETE]`.
 
 ### Session
