@@ -23,7 +23,7 @@ import kotlin.math.sqrt
 class Decimator(
     val inputRate: Int = 48_000,
     val factor: Int = 3,
-) {
+) : SampleRateConverter {
     init {
         require(inputRate > 0) { "inputRate must be positive" }
         require(factor >= 1) { "factor must be at least 1" }
@@ -42,7 +42,7 @@ class Decimator(
      * Converts [length] 16-bit samples and returns the decimated output as floats in -1..1.
      * Over many calls the output length totals `floor(total input / factor)`, give or take one sample.
      */
-    fun process(input: ShortArray, length: Int = input.size): FloatArray {
+    override fun process(input: ShortArray, length: Int): FloatArray {
         require(length in 0..input.size) { "length $length out of range 0..${input.size}" }
         if (buf.size < history + length) buf = buf.copyOf(history + length)
         val b = buf
