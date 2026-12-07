@@ -2,6 +2,7 @@ package io.github.adagar.jamcapture.data
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ImportSupportTest {
@@ -69,5 +70,30 @@ class ImportSupportTest {
         val p = ImportProgress(1, 2, "a.m4a", 25, 100, 0, 0, 0)
         assertEquals(0.25f, p.fileFraction!!, 1e-6f)
         assertNull(p.copy(bytesTotal = 0).fileFraction)
+    }
+
+    @Test
+    fun `a date stamped when the recording stopped is its end`() {
+        val length = 1_927_000L // the example recording: 32 minutes
+        // Android's writer: dated at stop, and the file last changed at the same moment.
+        assertEquals(recorded - length, importStartTime(recorded, recorded + 900, length))
+        // Copied since (last change much later): the date is taken as the start.
+        assertEquals(recorded, importStartTime(recorded, recorded + 86_400_000, length))
+        assertEquals(recorded, importStartTime(recorded, null, length))
+        // No date: the last change is the end.
+        assertEquals(recorded - length, importStartTime(null, recorded, length))
+        assertNull(importStartTime(null, null, length))
+        assertNull(importStartTime(null, 1_000L, length))
+    }
+
+    @Test
+    fun `the same recording is found whether its date was read as start or end`() {
+        val length = 1_927_000L
+        val asStart = duplicateWindow(recorded, length)
+        val asEnd = recorded - length
+        assertTrue(asEnd in asStart.fromStartedAt..asStart.toStartedAt)
+        assertTrue(length in asStart.minDurationMs..asStart.maxDurationMs)
+        // A different recording of another length isn't a duplicate.
+        assertTrue(length + 60_000 !in asStart.minDurationMs..asStart.maxDurationMs)
     }
 }

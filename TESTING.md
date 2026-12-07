@@ -13,11 +13,11 @@ App Info on the phone shows the build as `0.1.<build number>`.
 - When it's done, a bar at the bottom says how it went, like `IMPORTED 10 · 2 ALREADY HERE` or `IMPORTED 9 · 1 SKIPPED: TOO SHORT`.
 
 ### Worth checking
-- Each imported session is dated **when that practice was recorded**, not today, and the session numbers still go by date.
+- Each imported session is dated **when that practice started**, not today and not when it ended: compare its time with the file's time in the recorder app (which is usually the end), minus its length. The session numbers still go by date.
 - Songs are found in imported sessions about as well as in sessions recorded in the app, and tapping a song pad plays the right part.
 - Importing the same files again adds nothing (`IMPORTED 0 · 12 ALREADY HERE`).
 - The originals are still in the recorder app afterwards, and deleting an imported session in Jam Capture leaves them alone.
-- You can leave Sessions (or the app) while it imports and it carries on; the stop key in the strip stops it, keeping the ones already imported.
+- You can leave Sessions (or press Back out of the app) while it imports and it carries on through every file, not just the current one; the stop key in the strip stops it, keeping the ones already imported.
 - Imported copies use storage: the space shown on the REC screen goes down by about the size of the files.
 
 ## Milestone 4: the new look

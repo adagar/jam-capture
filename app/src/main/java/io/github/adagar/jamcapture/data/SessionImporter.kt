@@ -2,6 +2,7 @@ package io.github.adagar.jamcapture.data
 
 import android.content.ContentResolver
 import android.content.Context
+import android.content.Intent
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
@@ -11,6 +12,7 @@ import android.provider.OpenableColumns
 import android.util.Log
 import android.webkit.MimeTypeMap
 import io.github.adagar.jamcapture.analysis.AnalysisScheduler
+import io.github.adagar.jamcapture.analysis.featuresFileFor
 import io.github.adagar.jamcapture.recording.RecordingFiles
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -33,19 +35,23 @@ import java.io.IOException
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Imports existing recordings (e.g. from the phone's recorder app) as sessions.
  *
  * Each picked file is checked (has audio, at least a second long), copied into
  * [RecordingFiles.importedDir] (the original is only read, never changed), saved as a session
- * with [SOURCE_LABEL] as its source, and queued for analysis like a new recording. A file whose
- * start time already has a session counts as "already here" and is left alone, so importing the
+ * with [SOURCE_LABEL] as its source, and queued for analysis like a new recording. A file matching
+ * a session (see [duplicateWindow]) counts as "already here" and is left alone, so importing the
  * same files again is harmless.
  *
  * Imports run one file at a time in a scope of their own, so they carry on when the user leaves
  * the Sessions screen. If the process dies partway, the files not yet imported simply aren't;
  * their half-copied `.part` file is deleted at the next start ([cleanUpLeftovers]).
+ *
+ * The picker's read access belongs to the Activity that got it, so [start] makes it persistable
+ * (the import can outlive the Activity) and each file's grant is released once it's done.
  */
 object SessionImporter {
     private const val TAG = "SessionImporter"
@@ -91,13 +97,41 @@ object SessionImporter {
         val files = uris.distinct()
         if (files.isEmpty()) return false
         synchronized(this) {
-            if (job?.isActive == true) return false
+            // Not isActive: a stopped import still finishes saving its current file.
+            if (job?.isCompleted == false) return false
+            for (uri in files) {
+                // Keeps read access after the picking Activity is gone. Not every provider
+                // allows it; those files are then read while the access lasts.
+                runCatching { app.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            }
             // Published before the job starts, so the UI shows the import (and disables the
             // import key) straight away.
             _progress.value = ImportProgress(1, files.size, "", 0L, 0L, 0, 0, 0)
-            job = scope.launch { runLock.withLock { importAll(app, files) } }
+            val ran = AtomicBoolean(false)
+            val started = scope.launch {
+                runLock.withLock {
+                    ran.set(true)
+                    importAll(app, files)
+                }
+            }
+            job = started
+            // Runs however the job ends, including stopped before importAll began (e.g. while
+            // start-up cleanup held the lock), so the panel never stays up.
+            started.invokeOnCompletion {
+                for (uri in files) releaseRead(app, uri)
+                synchronized(this) {
+                    if (job === started) {
+                        if (!ran.get()) _result.value = ImportResult(0, 0, 0, null, stopped = true)
+                        _progress.value = null
+                    }
+                }
+            }
         }
         return true
+    }
+
+    private fun releaseRead(context: Context, uri: Uri) {
+        runCatching { context.contentResolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
     }
 
     /** Stops the running import after the current file's copy is abandoned. Imported files stay. */
@@ -110,11 +144,31 @@ object SessionImporter {
         _result.compareAndSet(shown, null)
     }
 
-    /** Deletes half-copied files left by an import that was cut off. Call at app start. */
+    /**
+     * Deletes what an import cut off by the process dying can leave: half-copied `.part` files,
+     * and copies that were named but never saved as a session. Call at app start.
+     */
     suspend fun cleanUpLeftovers(context: Context) = withContext(Dispatchers.IO) {
         runLock.withLock {
             for (file in RecordingFiles.leftoverImportParts(context)) {
                 if (file.delete()) Log.i(TAG, "Deleted a half-copied import: ${file.name}")
+            }
+            // No import runs while runLock is held, and a copy is renamed and inserted under the
+            // session lock, so a copy with no row now never will have one.
+            SessionStore.withSessionLock {
+                val known = try {
+                    AppDatabase.get(context).sessionDao().audioPaths().mapTo(HashSet()) { File(it).name }
+                } catch (e: Exception) {
+                    Log.w(TAG, "Couldn't list sessions; leaving imported copies alone", e)
+                    return@withSessionLock
+                }
+                for (file in RecordingFiles.importedCopies(context, AUDIO_EXTENSIONS)) {
+                    if (file.name in known) continue
+                    if (file.delete()) {
+                        featuresFileFor(file.absolutePath).delete()
+                        Log.i(TAG, "Deleted an import that was never saved: ${file.name}")
+                    }
+                }
             }
         }
     }
@@ -145,6 +199,8 @@ object SessionImporter {
                 } catch (e: Exception) {
                     Log.w(TAG, "Couldn't import $uri", e)
                     Outcome.Skipped(SkipReason.UNREADABLE)
+                } finally {
+                    releaseRead(context, uri)
                 }
                 when (outcome) {
                     Outcome.Imported -> tally.imported++
@@ -193,13 +249,16 @@ object SessionImporter {
         if (!probe.hasAudio) return Outcome.Skipped(SkipReason.NOT_AUDIO)
         if (probe.durationMs < MIN_DURATION_MS) return Outcome.Skipped(SkipReason.TOO_SHORT)
 
-        // When it started: the file's own creation time, else its last change minus its length
-        // (a recorder writes the file until it stops). Both are stable, so a re-import is
-        // recognised. Failing both, now, which can't be recognised again.
-        val startedAt: Long? = probe.dateMs
-            ?: queryLastModified(resolver, uri)?.let { it - probe.durationMs }?.takeIf { it > 0 }
+        // When it started, from the file's own date and its last change (see importStartTime).
+        // Failing both, now, which can't be recognised on a re-import.
+        val startedAt: Long? = importStartTime(probe.dateMs, queryLastModified(resolver, uri), probe.durationMs)
         val dao = AppDatabase.get(context).sessionDao()
-        if (startedAt != null && dao.countStartedAt(startedAt) > 0) return Outcome.Duplicate
+        suspend fun alreadyHere(): Boolean {
+            if (startedAt == null) return false
+            val w = duplicateWindow(startedAt, probe.durationMs)
+            return dao.countSimilar(w.fromStartedAt, w.toStartedAt, w.minDurationMs, w.maxDurationMs) > 0
+        }
+        if (alreadyHere()) return Outcome.Duplicate
 
         val expectedBytes = size ?: (probe.durationMs / 1000 + 1) * ESTIMATED_BYTES_PER_SECOND
         if (RecordingFiles.freeBytes(context) < expectedBytes + SPACE_MARGIN_BYTES) {
@@ -225,16 +284,11 @@ object SessionImporter {
             // Once copied, finish saving it even if the import is stopped now.
             return withContext(NonCancellable) {
                 SessionStore.withSessionLock<Outcome> {
-                    val at: Long
-                    if (startedAt != null) {
-                        // Checked again under the lock, against a recording saved meanwhile.
-                        if (dao.countStartedAt(startedAt) > 0) return@withSessionLock Outcome.Duplicate
-                        at = startedAt
-                    } else {
-                        var t = System.currentTimeMillis()
-                        while (dao.countStartedAt(t) > 0) t++
-                        at = t
-                    }
+                    // Checked again under the lock, against a session saved meanwhile.
+                    if (alreadyHere()) return@withSessionLock Outcome.Duplicate
+                    // Start times stay unique: moved on a millisecond past any session that has it.
+                    var at = startedAt ?: System.currentTimeMillis()
+                    while (dao.countStartedAt(at) > 0) at++
                     val target = RecordingFiles.importedFile(context, at, extension)
                     moveReplacing(part, target)
                     committed = true

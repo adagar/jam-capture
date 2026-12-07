@@ -394,7 +394,7 @@ private fun ImportPanel(progress: ImportProgress, onStop: () -> Unit) {
         )
         DotProgress(
             progress = progress.fileFraction,
-            contentDescription = "Copying ${progress.fileName}",
+            contentDescription = if (progress.fileName.isEmpty()) "Preparing import" else "Copying ${progress.fileName}",
         )
     }
 }

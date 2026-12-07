@@ -44,13 +44,15 @@ object SessionStore {
         mutex.withLock {
             val dao = AppDatabase.get(context).sessionDao()
             if (!inProgress.exists()) return@withLock null
-            if (dao.countStartedAt(startedAt) > 0) {
-                // Already saved; we were interrupted before cleaning up.
+            val m4a = RecordingFiles.finalFileFor(inProgress)
+            val ours = setOf(inProgress.absolutePath, m4a.absolutePath)
+            if (dao.withStartedAt(startedAt).any { it.audioPath in ours }) {
+                // Already saved; we were interrupted before cleaning up. (Only this file's own
+                // row counts: an imported session can have the same start time.)
                 inProgress.delete()
                 return@withLock null
             }
 
-            val m4a = RecordingFiles.finalFileFor(inProgress)
             val (audio, durationUs) = try {
                 m4a to Remuxer.adtsToM4a(inProgress, m4a)
             } catch (e: Exception) {

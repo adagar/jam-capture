@@ -9,7 +9,8 @@ import java.io.File
  * `.aac` while recording (crash-safe ADTS) and `.m4a` once saved.
  *
  * Imported recordings are copies in the [importedDir] subfolder, named
- * `import-<startedAtMillis>.<ext>` (`.part` while copying). Being in a subfolder keeps them out
+ * `import-<startedAtMillis>-<importedAtMillis>.<ext>` (`.part` while copying), so a file deleted
+ * and imported again never reuses an old name. Being in a subfolder keeps them out
  * of [interrupted], so crash recovery never mistakes an imported `.aac` for a cut-off recording.
  */
 object RecordingFiles {
@@ -42,9 +43,9 @@ object RecordingFiles {
     /** Where imported recordings are copied: a subfolder of [dir]. */
     fun importedDir(context: Context): File = File(dir(context), IMPORTED_DIR).apply { mkdirs() }
 
-    /** The final name of an imported copy, e.g. `import-1786402814000.m4a`. */
+    /** The final name of an imported copy, e.g. `import-1786400887000-1796601600000.m4a`. */
     fun importedFile(context: Context, startedAt: Long, extension: String) =
-        File(importedDir(context), "$IMPORT_PREFIX$startedAt.$extension")
+        File(importedDir(context), "$IMPORT_PREFIX$startedAt-${System.currentTimeMillis()}.$extension")
 
     /** A new, empty temporary file in [importedDir] to copy an import into before it's named. */
     fun newImportPartFile(context: Context): File =
@@ -53,6 +54,12 @@ object RecordingFiles {
     /** Copies left half-done by an import that was cut off. */
     fun leftoverImportParts(context: Context): List<File> =
         importedDir(context).listFiles { f -> f.isFile && f.extension == PARTIAL_EXT }?.toList().orEmpty()
+
+    /** Imported copies, for finding ones no session refers to: audio only, no `.part` or features files. */
+    fun importedCopies(context: Context, audioExtensions: Set<String>): List<File> =
+        importedDir(context).listFiles { f ->
+            f.isFile && f.name.startsWith(IMPORT_PREFIX) && f.extension in audioExtensions
+        }?.toList().orEmpty()
 
     fun freeBytes(context: Context): Long =
         runCatching { StatFs(dir(context).path).availableBytes }.getOrDefault(0L)

@@ -23,6 +23,16 @@ interface SessionDao {
     @Query("SELECT COUNT(*) FROM sessions WHERE startedAt = :startedAt")
     suspend fun countStartedAt(startedAt: Long): Int
 
+    @Query("SELECT * FROM sessions WHERE startedAt = :startedAt")
+    suspend fun withStartedAt(startedAt: Long): List<Session>
+
+    /** Sessions starting in [from]..[to] whose length is in [minDurationMs]..[maxDurationMs]. */
+    @Query(
+        "SELECT COUNT(*) FROM sessions WHERE startedAt BETWEEN :from AND :to " +
+            "AND durationMs BETWEEN :minDurationMs AND :maxDurationMs",
+    )
+    suspend fun countSimilar(from: Long, to: Long, minDurationMs: Long, maxDurationMs: Long): Int
+
     /** Sessions whose [Session.analysisState] is one of [states], oldest first. */
     @Query("SELECT * FROM sessions WHERE analysisState IN (:states) ORDER BY startedAt")
     suspend fun withAnalysisState(states: List<String>): List<Session>

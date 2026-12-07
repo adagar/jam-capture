@@ -4,6 +4,7 @@ import java.time.DateTimeException
 import java.time.LocalDateTime
 import java.time.ZoneOffset
 import java.util.Locale
+import kotlin.math.abs
 
 // Plain-Kotlin parts of importing recordings (no Android types), so they can be unit tested.
 
@@ -119,8 +120,52 @@ private fun zoneOffset(zone: String): ZoneOffset? {
     }
 }
 
+/**
+ * How close (ms) a file's embedded date must be to its last-modified time to count as stamped
+ * when the recording stopped.
+ */
+private const val STAMPED_AT_STOP_SLACK_MS = 2L * 60 * 1000
+
+/**
+ * When an imported recording started, in epoch ms, or null if nothing says.
+ *
+ * Android's MP4 writer (used by recorder apps) stamps the creation date when the file is closed,
+ * i.e. when recording stopped, and the file's last change is then too. So an embedded [dateMs]
+ * within a couple of minutes of [lastModifiedMs] is an end time and the length is taken off;
+ * otherwise (a file copied since, or a writer that stamps the start) it's used as the start. With
+ * no embedded date, the last change minus the length.
+ */
+fun importStartTime(dateMs: Long?, lastModifiedMs: Long?, durationMs: Long): Long? {
+    if (dateMs != null) {
+        val stampedAtStop = lastModifiedMs != null && abs(lastModifiedMs - dateMs) <= STAMPED_AT_STOP_SLACK_MS
+        return if (stampedAtStop) dateMs - durationMs else dateMs
+    }
+    return lastModifiedMs?.let { it - durationMs }?.takeIf { it > 0 }
+}
+
+/** Lengths within this (ms) can be the same recording. */
+private const val SAME_LENGTH_SLACK_MS = 2_000L
+
+/**
+ * Where to look for a session that is this same recording imported before: a start time within
+ * one length (plus slack) either way, since [importStartTime] can read the date as the start or
+ * the end, and a length within [SAME_LENGTH_SLACK_MS]. Two real recordings can't overlap in time
+ * and also have the same length, so a match is a duplicate.
+ */
+data class DuplicateWindow(val fromStartedAt: Long, val toStartedAt: Long, val minDurationMs: Long, val maxDurationMs: Long)
+
+fun duplicateWindow(startedAt: Long, durationMs: Long): DuplicateWindow {
+    val reach = durationMs + SAME_LENGTH_SLACK_MS
+    return DuplicateWindow(
+        fromStartedAt = startedAt - reach,
+        toStartedAt = startedAt + reach,
+        minDurationMs = durationMs - SAME_LENGTH_SLACK_MS,
+        maxDurationMs = durationMs + SAME_LENGTH_SLACK_MS,
+    )
+}
+
 /** Extensions an imported copy may keep; anything else is saved as `.m4a`. */
-private val AUDIO_EXTENSIONS = setOf(
+val AUDIO_EXTENSIONS = setOf(
     "m4a", "mp4", "aac", "mp3", "ogg", "oga", "opus", "flac", "wav", "3gp", "amr", "webm", "mka",
 )
 

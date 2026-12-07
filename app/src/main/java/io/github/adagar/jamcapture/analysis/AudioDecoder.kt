@@ -7,6 +7,7 @@ import android.media.MediaFormat
 import java.io.Closeable
 import java.io.File
 import java.io.IOException
+import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
@@ -140,10 +141,7 @@ class AudioDecoder private constructor(
                         ?: throw IOException("Decoder returned no output buffer")
                     buffer.position(info.offset)
                     buffer.limit(info.offset + info.size)
-                    val shorts = buffer.order(ByteOrder.nativeOrder()).asShortBuffer()
-                    val count = shorts.remaining()
-                    if (interleaved.size < count) interleaved = ShortArray(count)
-                    shorts.get(interleaved, 0, count)
+                    val count = readSamples(buffer.order(ByteOrder.nativeOrder()))
                     val length = downmix(count)
                     if (length > 0) {
                         val out = if (channelCount > 1) mono else interleaved
@@ -173,6 +171,65 @@ class AudioDecoder private constructor(
         }
     }
 
+    /** The decoder's PCM encoding: 16-bit unless its output format says otherwise. */
+    private var pcmEncoding: Int =
+        trackFormat.getIntegerOr(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
+
+    /**
+     * Copies the samples in [buffer] (position to limit) into [interleaved] as 16-bit, converting
+     * float, 8-, 24- and 32-bit PCM (from WAV or FLAC imports). Returns the sample count.
+     */
+    private fun readSamples(buffer: ByteBuffer): Int {
+        when (pcmEncoding) {
+            AudioFormat.ENCODING_PCM_16BIT -> {
+                val shorts = buffer.asShortBuffer()
+                val count = shorts.remaining()
+                ensureInterleaved(count)
+                shorts.get(interleaved, 0, count)
+                return count
+            }
+            AudioFormat.ENCODING_PCM_FLOAT -> {
+                val floats = buffer.asFloatBuffer()
+                val count = floats.remaining()
+                ensureInterleaved(count)
+                for (i in 0 until count) {
+                    interleaved[i] = (floats.get() * 32767f).coerceIn(-32768f, 32767f).toInt().toShort()
+                }
+                return count
+            }
+            AudioFormat.ENCODING_PCM_8BIT -> {
+                val count = buffer.remaining()
+                ensureInterleaved(count)
+                for (i in 0 until count) interleaved[i] = (((buffer.get().toInt() and 0xFF) - 128) shl 8).toShort()
+                return count
+            }
+            PCM_24BIT_PACKED -> {
+                val count = buffer.remaining() / 3
+                ensureInterleaved(count)
+                for (i in 0 until count) {
+                    // Little-endian; keep the top 16 of the 24 bits.
+                    buffer.get()
+                    val mid = buffer.get().toInt() and 0xFF
+                    val high = buffer.get().toInt()
+                    interleaved[i] = ((high shl 8) or mid).toShort()
+                }
+                return count
+            }
+            PCM_32BIT -> {
+                val ints = buffer.asIntBuffer()
+                val count = ints.remaining()
+                ensureInterleaved(count)
+                for (i in 0 until count) interleaved[i] = (ints.get() shr 16).toShort()
+                return count
+            }
+            else -> throw IOException("Decoder produced PCM encoding $pcmEncoding, which isn't supported")
+        }
+    }
+
+    private fun ensureInterleaved(count: Int) {
+        if (interleaved.size < count) interleaved = ShortArray(count)
+    }
+
     /** Averages interleaved channels into [mono] when needed. Returns the mono sample count. */
     private fun downmix(count: Int): Int {
         val channels = channelCount
@@ -192,12 +249,7 @@ class AudioDecoder private constructor(
     private fun applyOutputFormat(format: MediaFormat) {
         sampleRate = format.getIntegerOr(MediaFormat.KEY_SAMPLE_RATE, sampleRate)
         channelCount = format.getIntegerOr(MediaFormat.KEY_CHANNEL_COUNT, channelCount)
-        if (format.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
-            val encoding = format.getInteger(MediaFormat.KEY_PCM_ENCODING)
-            if (encoding != AudioFormat.ENCODING_PCM_16BIT) {
-                throw IOException("Decoder produced PCM encoding $encoding; only 16-bit is supported")
-            }
-        }
+        pcmEncoding = format.getIntegerOr(MediaFormat.KEY_PCM_ENCODING, pcmEncoding)
         checkFormat()
     }
 
@@ -215,6 +267,10 @@ class AudioDecoder private constructor(
         runCatching { extractor.release() }
     }
 }
+
+// AudioFormat.ENCODING_PCM_24BIT_PACKED and ENCODING_PCM_32BIT, named from API 31 (minSdk is 29).
+private const val PCM_24BIT_PACKED = 21
+private const val PCM_32BIT = 22
 
 private fun MediaFormat.getIntegerOr(key: String, default: Int): Int =
     if (containsKey(key)) getInteger(key) else default
