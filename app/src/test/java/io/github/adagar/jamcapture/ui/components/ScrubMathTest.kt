@@ -2,8 +2,10 @@ package io.github.adagar.jamcapture.ui.components
 
 import io.github.adagar.jamcapture.analysis.Segment
 import io.github.adagar.jamcapture.analysis.SegmentKind
+import io.github.adagar.jamcapture.analysis.SliceEdits.Edge
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -114,5 +116,21 @@ class ScrubMathTest {
         // Before the anchor (moved back by something else) it stays on the same grid.
         assertEquals(65_500L, spokenPositionMs(70_000, moving = true, anchorMs = 75_500))
         assertEquals(0L, spokenPositionMs(1_000, moving = true, anchorMs = 75_500))
+    }
+
+    @Test
+    fun `a drag near an edge grabs it, elsewhere it scrubs`() {
+        assertEquals(Edge.START, grabbedEdge(110f, 100f, 300f, 24f))
+        assertEquals(Edge.END, grabbedEdge(280f, 100f, 300f, 24f))
+        assertNull(grabbedEdge(200f, 100f, 300f, 24f))
+        assertNull(grabbedEdge(70f, 100f, 300f, 24f))
+    }
+
+    @Test
+    fun `with overlapping edges the side the drag starts on decides`() {
+        assertEquals(Edge.START, grabbedEdge(95f, 100f, 104f, 24f))
+        assertEquals(Edge.END, grabbedEdge(110f, 100f, 104f, 24f))
+        assertEquals(Edge.START, grabbedEdge(99f, 100f, 100f, 24f))
+        assertEquals(Edge.END, grabbedEdge(101f, 100f, 100f, 24f))
     }
 }

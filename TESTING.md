@@ -4,10 +4,38 @@ Each build of `main` is published as a GitHub release, and its notes include the
 
 App Info on the phone shows the build as `0.1.<build number>`.
 
+## Editing songs
+
+### Moving a song's start and end
+- Under the strip for the selected song there's an **EDIT** key. Press it and that strip becomes the **edit strip**: the song with a bit of the recording either side of it, so you can see (and hear) what's just before and after.
+- The song's start and end have **handles** (a line with a small block on it). Drag one sideways to move that edge. You hear short bursts of the recording at the edge as you drag, and feel a tick every half second. Let go of the **start** and it plays from the new start; let go of the **end** and it plays the last 3 seconds up to the new end, so you can hear whether it cuts off the last note.
+- Under the strip, **START** and **END** show the edges to a tenth of a second (like `12:04.0`). The **◀ ▶** keys move them half a second at a time and play from there, for fine-tuning.
+- Drag or tap anywhere else on the edit strip to play around, including just outside the song.
+- A song can't be made shorter than 3 seconds. Dragging an edge into the next (or previous) song **pushes** that song's edge along with it, until that one is down to 3 seconds.
+- While you're editing, that song's pad has a thick outline. Tap another pad to edit that one instead. **DONE** goes back to the normal strip.
+
+### Cutting a song in two
+- For two songs that ran into each other: in edit mode, put the playhead where the second song starts (tap or drag on the edit strip, or the timeline), then press **CUT**. You get two songs where there was one, with a new pad, and the songs after it renumber (and change colour, since colours go by number for now). You carry on editing the second half.
+- Each half is an ordinary song: drag its edges or cut it again. To move the cut point, drag the first half's end later or the second half's start earlier (it pushes the other half along).
+- If the playhead isn't in the song, or is within 3 seconds of its start or end, CUT buzzes and tells you why.
+
+### Undo and going back
+- **UNDO** steps back through your edits, one at a time, as far back as when you opened the session. It's in edit mode and next to EDIT.
+- Once a session is edited, the **sensitivity faders disappear for that session**: in their place it says you edited it by hand, with a **BACK TO SUGGESTIONS** key that throws the edits away (UNDO brings them back). Other sessions still follow the faders. The dashed threshold line on the timeline goes too.
+
+### Worth checking
+- Leave the session and open it again (or close the app): your edits are still there.
+- Moving the faders on another session doesn't change the edited one.
+- Re-analyzing an edited session keeps your edits.
+- Deleting an edited session works as before.
+- The first build with this installs over the previous one and your sessions all still open (the app's database gets a new table).
+- Dragging a handle while the screen scrolls, or switching apps mid-drag, doesn't leave the edge somewhere odd or sound stuck playing.
+- With TalkBack, the edit strip says where the song starts and ends, and has actions to move each edge earlier or later.
+
 ## Sharing a song
 
 - The strip under the pads (with `SONG 03` and its times) has a new **share key** on the right. Press it to send **that song as an audio file**: it says `CUTTING SONG 03` for a moment, then the share sheet opens, so you can send it by Messages, WhatsApp, email, Drive or anything else that takes audio. Long-press the key to see its name.
-- It sends exactly the song shown in the strip, with the edges it has **at the current fader settings**. Between songs it's still the last song shown. Open the short bits and tap one, and the key shares that bit instead.
+- It sends exactly the song shown in the strip, with the edges it has now: **as you edited them**, or at the current fader settings if the session isn't edited. Between songs it's still the last song shown. Open the short bits and tap one, and the key shares that bit instead.
 - The file is called after the session's date and the song's number, like `Jam 2026-08-10 Song 03.m4a`. It's an ordinary `.m4a` that plays on phones and computers.
 - For the app's own recordings, and for recordings imported from the phone's recorder app, it's **instant**, and the sound is exactly the same as in the session (it isn't re-compressed).
 - For imported **WAV, FLAC or MP3** files it takes a few seconds per song, because it has to be converted to `.m4a`. A stereo import stays stereo.

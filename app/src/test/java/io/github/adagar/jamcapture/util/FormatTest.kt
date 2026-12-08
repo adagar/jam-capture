@@ -18,6 +18,15 @@ class FormatTest {
     }
 
     @Test
+    fun `durations with tenths`() {
+        assertEquals("0:00.0", formatDurationTenths(0))
+        assertEquals("12:04.2", formatDurationTenths(724_250))
+        assertEquals("0:59.9", formatDurationTenths(59_999))
+        assertEquals("1:02:13.5", formatDurationTenths(3_733_500))
+        assertEquals("0:00.0", formatDurationTenths(-5))
+    }
+
+    @Test
     fun sizes() {
         assertEquals("512 KB", formatSize(512_000))
         assertEquals("58 MB", formatSize(57_600_000))

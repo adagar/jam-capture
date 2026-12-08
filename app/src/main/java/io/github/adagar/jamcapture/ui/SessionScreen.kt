@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -63,10 +64,13 @@ import io.github.adagar.jamcapture.analysis.SegmentationResult
 import io.github.adagar.jamcapture.analysis.Segmenter
 import io.github.adagar.jamcapture.analysis.SegmenterPrefs
 import io.github.adagar.jamcapture.analysis.SegmenterSettings
+import io.github.adagar.jamcapture.analysis.SliceEdits
+import io.github.adagar.jamcapture.analysis.SliceEdits.Edge
 import io.github.adagar.jamcapture.analysis.featuresFileFor
 import io.github.adagar.jamcapture.data.AnalysisState
 import io.github.adagar.jamcapture.data.AppDatabase
 import io.github.adagar.jamcapture.data.Session
+import io.github.adagar.jamcapture.data.SliceStore
 import io.github.adagar.jamcapture.export.ClipExporter
 import io.github.adagar.jamcapture.export.NotEnoughSpaceException
 import io.github.adagar.jamcapture.export.clipFileName
@@ -86,17 +90,20 @@ import io.github.adagar.jamcapture.ui.components.Pictogram
 import io.github.adagar.jamcapture.ui.components.PictogramKind
 import io.github.adagar.jamcapture.ui.components.Readout
 import io.github.adagar.jamcapture.ui.components.SessionTimeline
+import io.github.adagar.jamcapture.ui.components.SliceEditStrip
 import io.github.adagar.jamcapture.ui.components.SongPad
 import io.github.adagar.jamcapture.ui.components.SongScrubber
 import io.github.adagar.jamcapture.ui.components.StatusChip
 import io.github.adagar.jamcapture.ui.components.elapsedInSegment
 import io.github.adagar.jamcapture.ui.components.rememberHaptics
 import io.github.adagar.jamcapture.ui.components.rule
+import io.github.adagar.jamcapture.ui.components.spokenSpan
 import io.github.adagar.jamcapture.ui.theme.JamSpacing
 import io.github.adagar.jamcapture.ui.theme.JamTheme
 import io.github.adagar.jamcapture.ui.theme.SongPalette
 import io.github.adagar.jamcapture.ui.theme.ThemeMode
 import io.github.adagar.jamcapture.util.formatDuration
+import io.github.adagar.jamcapture.util.formatDurationTenths
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -241,6 +248,23 @@ private fun SessionContent(session: Session, number: Int, onBack: () -> Unit, mo
         frames?.let { Segmenter.segment(it, settings, totalMs) }
     }
 
+    // Hand edits: null until the stored ones are read. Once a session is edited, its slices
+    // are its own and the faders no longer change it.
+    var history by remember(session.id) { mutableStateOf<EditHistory?>(null) }
+    LaunchedEffect(session.id) {
+        history = try {
+            EditHistory(SliceStore.load(context, session.id))
+        } catch (e: Exception) {
+            Log.w(TAG, "Couldn't read the edits of session ${session.id}", e)
+            EditHistory(null)
+        }
+    }
+    // While an edge is dragged: the slices as they'd be, and what they were when it started.
+    var dragPreview by remember(session.id) { mutableStateOf<List<Segment>?>(null) }
+    var dragBase by remember(session.id) { mutableStateOf<List<Segment>?>(null) }
+    // The slice being edited, by index, while in edit mode.
+    var editIndex by remember(session.id) { mutableStateOf<Int?>(null) }
+
     // Playback runs freely through the whole recording (it doesn't stop at a song's end).
     val player = remember(session.audioPath) { ScrubPlayer(session.audioPath) }
     // Every failure to play, now or later (preparing, scrubbing, a playback error), says so.
@@ -285,7 +309,9 @@ private fun SessionContent(session: Session, number: Int, onBack: () -> Unit, mo
 
     // The segment under the playhead follows the current segments, so when the faders or a
     // re-analysis move them during playback, the highlight follows too.
-    val segments = result?.segments.orEmpty()
+    val committed = history?.current ?: result?.segments.orEmpty()
+    val segments = dragPreview ?: committed
+    val editing = clampEditIndex(editIndex, segments)
     val currentSegments by rememberUpdatedState(segments)
     // The last segment the playhead was in (played, scrubbed into or paused in), for the detail
     // strip while the playhead is in a gap or nothing plays.
@@ -346,6 +372,113 @@ private fun SessionContent(session: Session, number: Int, onBack: () -> Unit, mo
         )
     }
 
+    // region Editing
+
+    /** Makes [next] the session's slices (null: back to the faders), editing [select] next. */
+    fun commit(next: List<Segment>?, select: Int?) {
+        val h = history ?: return
+        val updated = h.commit(next)
+        if (updated === h) return
+        history = updated
+        SliceStore.save(context, session.id, next)
+        editIndex = select
+        val now = next ?: result?.segments.orEmpty()
+        if (select != null) now.getOrNull(select)?.let { lastSegment = it }
+    }
+
+    fun edgeOf(segment: Segment, edge: Edge): Long = if (edge == Edge.START) segment.startMs else segment.endMs
+
+    /** Where to play from to hear [edge] of [segment]: its start, or a little before its end. */
+    fun previewFrom(segment: Segment, edge: Edge): Long =
+        if (edge == Edge.START) segment.startMs else maxOf(segment.startMs, segment.endMs - EndPreviewMs)
+
+    val edit = EditView(
+        edited = history?.edited == true,
+        editIndex = editing,
+        canUndo = history?.canUndo == true,
+        onEdit = { segment ->
+            val index = segments.indexOf(segment)
+            if (index >= 0) {
+                editIndex = index
+                lastSegment = segment
+            }
+        },
+        onDone = {
+            editing?.let { segments.getOrNull(it) }?.let { lastSegment = it }
+            editIndex = null
+        },
+        onCut = cut@{
+            val index = editing ?: return@cut
+            val slice = committed.getOrNull(index) ?: return@cut
+            val at = readPlayhead()
+            when {
+                at == null || at < slice.startMs || at > slice.endMs -> {
+                    haptics.reject()
+                    toast.show("PUT THE PLAYHEAD IN IT FIRST")
+                }
+                !SliceEdits.canCut(slice, at) -> {
+                    haptics.reject()
+                    toast.show("TOO NEAR AN EDGE TO CUT")
+                }
+                else -> commit(SliceEdits.cut(committed, index, at), index + 1)
+            }
+        },
+        onUndo = {
+            val h = history
+            if (h == null || !h.canUndo) {
+                haptics.reject()
+            } else {
+                val updated = h.undone()
+                history = updated
+                SliceStore.save(context, session.id, updated.current)
+                editIndex = clampEditIndex(editIndex, updated.current ?: result?.segments.orEmpty())
+                toast.show("UNDONE")
+            }
+        },
+        onNudge = nudge@{ edge, steps ->
+            val index = editing ?: return@nudge
+            if (index !in committed.indices) return@nudge
+            val next = SliceEdits.nudge(committed, index, edge, steps, totalMs)
+            if (next == committed) {
+                haptics.reject()
+                return@nudge
+            }
+            commit(next, index)
+            player.playFrom(previewFrom(next[index], edge))
+        },
+        onEdgeStart = {
+            dragBase = committed
+            player.scrubStart()
+        },
+        onEdgeMove = move@{ edge, ms ->
+            val base = dragBase ?: return@move
+            val index = editing ?: return@move
+            if (index !in base.indices) return@move
+            val next = SliceEdits.moveEdge(base, index, edge, ms, totalMs)
+            val before = edgeOf((dragPreview ?: base)[index], edge)
+            val after = edgeOf(next[index], edge)
+            if (after / SliceEdits.NUDGE_MS != before / SliceEdits.NUDGE_MS) haptics.tick()
+            dragPreview = next
+            player.scrubTo(after)
+        },
+        onEdgeEnd = { edge, lifted ->
+            val base = dragBase
+            val next = dragPreview
+            val index = editing
+            dragPreview = null
+            dragBase = null
+            if (base != null && next != null && next != base && index != null) commit(next, index)
+            val slice = index?.let { (next ?: committed).getOrNull(it) }
+            if (lifted && slice != null) player.scrubEnd(previewFrom(slice, edge)) else player.scrubCancel()
+        },
+        onBackToSuggestions = {
+            commit(null, null)
+            toast.show("BACK TO SUGGESTIONS")
+        },
+    )
+
+    // endregion
+
     fun reanalyze() {
         player.pause()
         AnalysisScheduler.enqueue(context, session.id, force = true)
@@ -356,9 +489,10 @@ private fun SessionContent(session: Session, number: Int, onBack: () -> Unit, mo
         val loadedFrames = frames ?: return
         val shareSegments = segments
         val shareSettings = settings
+        val shareEdited = history?.edited == true
         scope.launch {
             try {
-                shareAnalysis(context, toast, session, loadedFrames, shareSegments, shareSettings)
+                shareAnalysis(context, toast, session, loadedFrames, shareSegments, shareSettings, shareEdited)
             } catch (e: Exception) {
                 Log.w(TAG, "Couldn't share the analysis", e)
                 toast.show("CAN'T SHARE THE ANALYSIS")
@@ -394,7 +528,7 @@ private fun SessionContent(session: Session, number: Int, onBack: () -> Unit, mo
         state == AnalysisState.FAILED -> SessionPhase.Failed
         state != AnalysisState.DONE -> SessionPhase.Pending
         framesLoad is FramesLoad.Failed -> SessionPhase.Unreadable
-        result == null -> SessionPhase.Loading
+        result == null || history == null -> SessionPhase.Loading
         else -> SessionPhase.Done(result)
     }
 
@@ -403,9 +537,11 @@ private fun SessionContent(session: Session, number: Int, onBack: () -> Unit, mo
         subtitle = dateFormat.format(Date(session.startedAt)),
         phase = phase,
         totalMs = totalMs,
+        segments = segments,
         settings = settings,
         playback = playback,
         actions = actions,
+        edit = edit,
         canShare = frames != null,
         cutting = cutting,
         onBack = onBack,
@@ -472,9 +608,11 @@ private fun SessionBody(
     subtitle: String?,
     phase: SessionPhase,
     totalMs: Long,
+    segments: List<Segment>,
     settings: SegmenterSettings,
     playback: PlaybackView,
     actions: PlaybackActions,
+    edit: EditView,
     canShare: Boolean,
     onBack: () -> Unit,
     onReanalyze: () -> Unit,
@@ -591,11 +729,13 @@ private fun SessionBody(
             }
 
             is SessionPhase.Done -> doneItems(
-                result = phase.result,
+                segments = segments,
+                score = phase.result.score,
                 totalMs = totalMs,
                 settings = settings,
                 playback = playback,
                 actions = actions,
+                edit = edit,
                 bitsExpanded = bitsExpanded,
                 onToggleBits = { bitsExpanded = !bitsExpanded },
                 cutting = cutting,
@@ -636,13 +776,15 @@ private fun FailedStatus(detail: String, onRetry: () -> Unit) {
     }
 }
 
-/** The finished analysis: timeline, song pads, short bits and the sensitivity faders. */
+/** The finished analysis: timeline, song pads, short bits, editing and the sensitivity faders. */
 private fun LazyListScope.doneItems(
-    result: SegmentationResult,
+    segments: List<Segment>,
+    score: FloatArray,
     totalMs: Long,
     settings: SegmenterSettings,
     playback: PlaybackView,
     actions: PlaybackActions,
+    edit: EditView,
     bitsExpanded: Boolean,
     onToggleBits: () -> Unit,
     cutting: Boolean,
@@ -651,7 +793,6 @@ private fun LazyListScope.doneItems(
     onSettingsChangeFinished: () -> Unit,
     onResetSettings: () -> Unit,
 ) {
-    val segments = result.segments
     val songs = segments.filter { it.kind == SegmentKind.SONG }
     val bits = segments.filter { it.kind == SegmentKind.FRAGMENT }
     val playingNow = playback.playing?.takeIf { it in segments }
@@ -664,18 +805,24 @@ private fun LazyListScope.doneItems(
             0f
         }
 
-    // The selected song: the one under the playhead while playing, else the last one played or
-    // scrubbed into (also while the playhead is in a gap), else song 01.
-    val detail = playingNow
-        ?: matchSegment(segments, playback.lastSegment)
-        ?: songs.firstOrNull()
+    // The selected song: the one being edited; else the one under the playhead while playing,
+    // else the last one played or scrubbed into (also while the playhead is in a gap), else song 01.
+    val detail = detailSegment(segments, songs, edit.editIndex, playingNow, playback.lastSegment)
+    val editingDetail = edit.editIndex != null && detail != null && segments.getOrNull(edit.editIndex) == detail
+    fun isEdited(segment: Segment) = editingDetail && segment == detail
+    // A pad plays its slice; while editing, it's also the one edited next.
+    fun onPad(segment: Segment) {
+        actions.onPad(segment)
+        if (edit.editIndex != null) edit.onEdit(segment)
+    }
 
     item("timeline") {
         SessionTimeline(
             totalMs = totalMs,
             segments = segments,
-            score = result.score,
-            threshold = settings.threshold,
+            score = score,
+            // Hand-edited slices don't come from the threshold.
+            threshold = if (edit.edited) null else settings.threshold,
             playingSegment = playingNow,
             playheadMs = playback.positionMs,
             playheadActive = playback.active,
@@ -700,8 +847,9 @@ private fun LazyListScope.doneItems(
                 SongPad(
                     number = index + 1,
                     segment = song,
-                    onClick = { actions.onPad(song) },
+                    onClick = { onPad(song) },
                     playing = songPlaying,
+                    selected = isEdited(song),
                     progress = { if (songPlaying) fractionOf(song) else 0f },
                     modifier = padModifier,
                 )
@@ -726,22 +874,76 @@ private fun LazyListScope.doneItems(
                 modifier = Modifier.padding(top = JamSpacing.s3),
             )
         }
-        // Scrubbing within the selected song; playback carries on past its end after release.
-        item("song-scrubber") {
-            SongScrubber(
-                segment = detail,
-                slot = if (isSong) SongPalette.slotForIndex(n - 1) else null,
-                spokenTitle = if (isSong) "Song $n" else "Short bit $n",
-                score = result.score,
-                playheadMs = playback.positionMs,
-                active = playback.active,
-                onPlayFrom = actions.onPlayFrom,
-                onScrubStart = actions.onScrubStart,
-                onScrub = actions.onScrub,
-                onScrubEnd = actions.onScrubEnd,
-                onScrubCancel = actions.onScrubCancel,
-                modifier = Modifier.padding(top = JamSpacing.s2),
-            )
+        val slot = if (isSong) SongPalette.slotForIndex(n - 1) else null
+        val spokenTitle = if (isSong) "Song $n" else "Short bit $n"
+        if (editingDetail && edit.editIndex != null) {
+            // Editing: the strip with the edges, the nudge keys and CUT / UNDO / DONE.
+            val index = edit.editIndex
+            item("edit-strip") {
+                SliceEditStrip(
+                    slices = segments,
+                    index = index,
+                    totalMs = totalMs,
+                    spokenTitle = spokenTitle,
+                    score = score,
+                    playheadMs = playback.positionMs,
+                    active = playback.active,
+                    onPlayFrom = actions.onPlayFrom,
+                    onScrubStart = actions.onScrubStart,
+                    onScrub = actions.onScrub,
+                    onScrubEnd = actions.onScrubEnd,
+                    onScrubCancel = actions.onScrubCancel,
+                    onEdgeStart = edit.onEdgeStart,
+                    onEdgeMove = edit.onEdgeMove,
+                    onEdgeEnd = edit.onEdgeEnd,
+                    onNudge = edit.onNudge,
+                    modifier = Modifier.padding(top = JamSpacing.s2),
+                )
+            }
+            item("edit-edges") {
+                EdgeNudges(
+                    segment = detail,
+                    onNudge = edit.onNudge,
+                    modifier = Modifier.padding(top = JamSpacing.s3),
+                )
+            }
+            item("edit-keys") {
+                EditKeys(
+                    spokenTitle = spokenTitle,
+                    canUndo = edit.canUndo,
+                    onCut = edit.onCut,
+                    onUndo = edit.onUndo,
+                    onDone = edit.onDone,
+                    modifier = Modifier.padding(top = JamSpacing.s3),
+                )
+            }
+        } else {
+            // Scrubbing within the selected song; playback carries on past its end after release.
+            item("song-scrubber") {
+                SongScrubber(
+                    segment = detail,
+                    slot = slot,
+                    spokenTitle = spokenTitle,
+                    score = score,
+                    playheadMs = playback.positionMs,
+                    active = playback.active,
+                    onPlayFrom = actions.onPlayFrom,
+                    onScrubStart = actions.onScrubStart,
+                    onScrub = actions.onScrub,
+                    onScrubEnd = actions.onScrubEnd,
+                    onScrubCancel = actions.onScrubCancel,
+                    modifier = Modifier.padding(top = JamSpacing.s2),
+                )
+            }
+            item("edit-key") {
+                EditKeyRow(
+                    spokenTitle = spokenTitle,
+                    canUndo = edit.canUndo,
+                    onEdit = { edit.onEdit(detail) },
+                    onUndo = edit.onUndo,
+                    modifier = Modifier.padding(top = JamSpacing.s2),
+                )
+            }
         }
     }
 
@@ -760,9 +962,10 @@ private fun LazyListScope.doneItems(
                     SongPad(
                         number = index + 1,
                         segment = bit,
-                        onClick = { actions.onPad(bit) },
+                        onClick = { onPad(bit) },
                         slot = null,
                         playing = bitPlaying,
+                        selected = isEdited(bit),
                         progress = { if (bitPlaying) fractionOf(bit) else 0f },
                         compact = true,
                         modifier = padModifier,
@@ -773,13 +976,20 @@ private fun LazyListScope.doneItems(
     }
 
     item("sensitivity") {
-        SensitivityPanel(
-            settings = settings,
-            onChange = onSettingsChange,
-            onChangeFinished = onSettingsChangeFinished,
-            onReset = onResetSettings,
-            modifier = Modifier.padding(top = JamSpacing.s6),
-        )
+        if (edit.edited) {
+            EditedPanel(
+                onBackToSuggestions = edit.onBackToSuggestions,
+                modifier = Modifier.padding(top = JamSpacing.s6),
+            )
+        } else {
+            SensitivityPanel(
+                settings = settings,
+                onChange = onSettingsChange,
+                onChangeFinished = onSettingsChangeFinished,
+                onReset = onResetSettings,
+                modifier = Modifier.padding(top = JamSpacing.s6),
+            )
+        }
     }
 }
 
@@ -874,6 +1084,158 @@ private fun ShortBitsHeader(count: Int, expanded: Boolean, onToggle: () -> Unit)
             icon = if (expanded) AppIcons.Collapse else AppIcons.Expand,
             contentDescription = if (expanded) "Hide short bits" else "Show short bits",
             size = KeySize.S,
+        )
+    }
+}
+
+// endregion
+
+// region Editing
+
+/** Releasing or nudging an end plays from this far before it, to hear the song end. */
+private const val EndPreviewMs = 3_000L
+
+/** Hand-editing state and actions for the session body. */
+private class EditView(
+    /** The session's slices were edited by hand: the faders don't apply. */
+    val edited: Boolean,
+    /** The slice being edited (an index into the segments shown), or null when not editing. */
+    val editIndex: Int?,
+    val canUndo: Boolean,
+    /** EDIT (or a pad while editing): edit this slice. */
+    val onEdit: (Segment) -> Unit,
+    val onDone: () -> Unit,
+    /** Cut the edited slice at the playhead. */
+    val onCut: () -> Unit,
+    val onUndo: () -> Unit,
+    /** Move an edge of the edited slice by a number of nudge steps (negative is earlier). */
+    val onNudge: (Edge, Int) -> Unit,
+    val onEdgeStart: (Edge) -> Unit,
+    val onEdgeMove: (Edge, Long) -> Unit,
+    val onEdgeEnd: (Edge, Boolean) -> Unit,
+    val onBackToSuggestions: () -> Unit,
+)
+
+/** Under the song scrubber: UNDO (when there's something to undo) and EDIT. */
+@Composable
+private fun EditKeyRow(
+    spokenTitle: String,
+    canUndo: Boolean,
+    onEdit: () -> Unit,
+    onUndo: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(JamSpacing.s2, Alignment.End),
+    ) {
+        if (canUndo) JamKey(onClick = onUndo, label = "UNDO", contentDescription = "Undo the last edit")
+        JamKey(onClick = onEdit, label = "EDIT", contentDescription = "Edit $spokenTitle")
+    }
+}
+
+/** `START ◀ 12:04.0 ▶` and `END ◀ 16:51.0 ▶`: half-second nudges of the edited slice's edges. */
+@Composable
+private fun EdgeNudges(segment: Segment, onNudge: (Edge, Int) -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(JamSpacing.s2)) {
+        for (edge in Edge.entries) {
+            val start = edge == Edge.START
+            EdgeNudgeRow(
+                name = if (start) "START" else "END",
+                spokenName = if (start) "start" else "end",
+                ms = if (start) segment.startMs else segment.endMs,
+                onEarlier = { onNudge(edge, -1) },
+                onLater = { onNudge(edge, 1) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun EdgeNudgeRow(name: String, spokenName: String, ms: Long, onEarlier: () -> Unit, onLater: () -> Unit) {
+    val colors = JamTheme.colors
+    val type = JamTheme.type
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(name, style = type.label, color = colors.ink, modifier = Modifier.weight(1f))
+        JamKey(onClick = onEarlier, icon = AppIcons.NudgeBack, contentDescription = "Move $spokenName earlier")
+        Readout(
+            value = formatDurationTenths(ms),
+            style = type.readoutM,
+            spoken = "${spokenName.replaceFirstChar { it.uppercase() }} at ${spokenSpan(ms)}",
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .padding(horizontal = JamSpacing.s2)
+                .widthIn(min = 112.dp),
+        )
+        JamKey(onClick = onLater, icon = AppIcons.NudgeForward, contentDescription = "Move $spokenName later")
+    }
+}
+
+/** `[CUT] [UNDO]  …  [DONE]`, with a hint. */
+@Composable
+private fun EditKeys(
+    spokenTitle: String,
+    canUndo: Boolean,
+    onCut: () -> Unit,
+    onUndo: () -> Unit,
+    onDone: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = JamTheme.colors
+    val type = JamTheme.type
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(JamSpacing.s2)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(JamSpacing.s2)) {
+            JamKey(
+                onClick = onCut,
+                label = "CUT",
+                icon = AppIcons.Split,
+                contentDescription = "Cut $spokenTitle in two at the playhead",
+            )
+            JamKey(onClick = onUndo, label = "UNDO", contentDescription = "Undo the last edit", enabled = canUndo)
+            Spacer(Modifier.weight(1f))
+            JamKey(onClick = onDone, label = "DONE", contentDescription = "Done editing")
+        }
+        Text(
+            "Drag an edge, or put the playhead where it should split and press CUT.",
+            style = type.caption,
+            color = colors.inkMuted,
+        )
+    }
+}
+
+/** In place of the faders once the session is edited by hand. */
+@Composable
+private fun EditedPanel(onBackToSuggestions: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = JamTheme.colors
+    val type = JamTheme.type
+    Column(
+        modifier
+            .fillMaxWidth()
+            .rule(colors.rule, top = true)
+            .padding(top = JamSpacing.s4),
+        verticalArrangement = Arrangement.spacedBy(JamSpacing.s3),
+    ) {
+        Text(
+            "SENSITIVITY",
+            style = type.title,
+            color = colors.ink,
+            modifier = Modifier.semantics { heading() },
+        )
+        Text(
+            "You edited this session's songs by hand, so the faders don't change it.",
+            style = type.body,
+            color = colors.ink,
+        )
+        JamKey(
+            onClick = onBackToSuggestions,
+            label = "BACK TO SUGGESTIONS",
+            size = KeySize.Wide,
+            contentDescription = "Throw away the edits and go back to the suggested songs",
+        )
+        Text(
+            "Throws the edits away and lets the faders find the songs again. UNDO brings them back.",
+            style = type.caption,
+            color = colors.inkMuted,
         )
     }
 }
@@ -1053,6 +1415,7 @@ private suspend fun shareAnalysis(
     frames: List<FrameFeatures>,
     segments: List<Segment>,
     settings: SegmenterSettings,
+    edited: Boolean,
 ) {
     val uri: Uri = withContext(Dispatchers.IO) {
         val dir = File(context.cacheDir, "shared").apply { mkdirs() }
@@ -1060,7 +1423,11 @@ private suspend fun shareAnalysis(
         file.bufferedWriter().use { out ->
             FeatureFile.writeCsv(frames, out)
             out.append('\n')
-            out.append("# Suggested slices for the settings below\n")
+            if (edited) {
+                out.append("# Slices edited by hand (the settings below didn't make them)\n")
+            } else {
+                out.append("# Suggested slices for the settings below\n")
+            }
             out.append(String.format(Locale.US, "# threshold=%.2f\n", settings.threshold))
             out.append(String.format(Locale.US, "# min_gap_s=%.1f\n", settings.minGapSec))
             out.append(String.format(Locale.US, "# min_song_s=%.1f\n", settings.minSongSec))
@@ -1151,12 +1518,18 @@ private fun previewResult(): SegmentationResult {
 }
 
 @Composable
-private fun SessionBodyPreview(phase: SessionPhase, playing: Segment? = null, positionMs: Long = 0L) {
+private fun SessionBodyPreview(
+    phase: SessionPhase,
+    playing: Segment? = null,
+    positionMs: Long = 0L,
+    editIndex: Int? = null,
+) {
     SessionBody(
         title = "SESSION 07",
         subtitle = "Sat 14 Nov · 19:32",
         phase = phase,
         totalMs = PreviewTotalMs,
+        segments = (phase as? SessionPhase.Done)?.result?.segments.orEmpty(),
         settings = SegmenterSettings.DEFAULT,
         playback = PlaybackView(
             positionMs = { if (playing != null) positionMs else null },
@@ -1173,6 +1546,20 @@ private fun SessionBodyPreview(phase: SessionPhase, playing: Segment? = null, po
             onScrub = {},
             onScrubEnd = {},
             onScrubCancel = {},
+        ),
+        edit = EditView(
+            edited = false,
+            editIndex = editIndex,
+            canUndo = editIndex != null,
+            onEdit = {},
+            onDone = {},
+            onCut = {},
+            onUndo = {},
+            onNudge = { _, _ -> },
+            onEdgeStart = {},
+            onEdgeMove = { _, _ -> },
+            onEdgeEnd = { _, _ -> },
+            onBackToSuggestions = {},
         ),
         canShare = phase is SessionPhase.Done,
         onBack = {},
@@ -1204,6 +1591,19 @@ private fun SessionDoneLightPreview() {
             SessionPhase.Done(remember { previewResult() }),
             playing = PreviewSegments[2],
             positionMs = 820_000L,
+        )
+    }
+}
+
+@Preview(name = "Session, editing a song", widthDp = 360, heightDp = 1400)
+@Composable
+private fun SessionEditingPreview() {
+    JamTheme(ThemeMode.DARK) {
+        SessionBodyPreview(
+            SessionPhase.Done(remember { previewResult() }),
+            playing = PreviewSegments[2],
+            positionMs = 820_000L,
+            editIndex = 2,
         )
     }
 }
