@@ -55,6 +55,17 @@ Existing recordings (for example the phone recorder app's AAC `.m4a` files, 44.1
 
 Imports live in a **separate folder** because crash recovery (`RecordingFiles.interrupted`) treats any `.aac` in the top-level recordings folder as a cut-off recording; it never looks in subfolders. Playback, features files (`import-….features` next to the copy), the CSV export and deleting work the same as for recordings; deleting removes the copy, never the original.
 
+## Sharing a song
+
+The session screen's detail strip has a share key for the selected song or short bit, with its edges at the current fader settings (`ClipExporter`, `ClipCutter` in `export/`):
+
+1. The segment is cut into `cache/shared/clips/Jam <session date> Song <nn>.m4a`. That's under the FileProvider's existing `shared` path, so the share sheet can read it. Clips older than a day are deleted at the next export, and Android may clear the cache at any time.
+2. **AAC sources** (the app's own `.m4a`, the raw `.aac` fallback, and AAC imports such as the phone recorder's) are cut **without re-encoding**: `MediaExtractor` seeks to the start, and the frames in `[start, end)` are copied into a `MediaMuxer` with their times moved to start at 0. Every AAC frame is a sync frame, so the cut lands within one frame (about 21 ms).
+3. **Anything else** (WAV, FLAC, MP3, Ogg…) is decoded, trimmed to the sample, and re-encoded as AAC-LC at 128 kbps per channel. It keeps the source's rate when the encoder takes it, and otherwise is resampled to 48 kHz with the analysis `Resampler`. Stereo stays stereo; more channels are mixed to mono. PCM at any bit depth is read with `Pcm16Reader`, which `AudioDecoder` uses too.
+4. It's written as a `.part` file and renamed when complete. It runs on `Dispatchers.IO` in the screen's coroutine scope, so leaving the screen cancels it and deletes the partial file.
+
+Milestone 6's takes will reuse `ClipCutter` to save standalone clips.
+
 ## Segmenter
 
 Input: the per-frame numbers. Output: suggested **songs** and smaller **fragments**, plus the smoothed score for drawing the timeline. An hour (7,200 frames) takes about a millisecond, so it re-runs on every slider move.

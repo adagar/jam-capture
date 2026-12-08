@@ -67,6 +67,10 @@ import io.github.adagar.jamcapture.analysis.featuresFileFor
 import io.github.adagar.jamcapture.data.AnalysisState
 import io.github.adagar.jamcapture.data.AppDatabase
 import io.github.adagar.jamcapture.data.Session
+import io.github.adagar.jamcapture.export.ClipExporter
+import io.github.adagar.jamcapture.export.NotEnoughSpaceException
+import io.github.adagar.jamcapture.export.clipFileName
+import io.github.adagar.jamcapture.export.cuttingLabel
 import io.github.adagar.jamcapture.ui.components.DotProgress
 import io.github.adagar.jamcapture.ui.components.Fader
 import io.github.adagar.jamcapture.ui.components.JamKey
@@ -93,6 +97,7 @@ import io.github.adagar.jamcapture.ui.theme.JamTheme
 import io.github.adagar.jamcapture.ui.theme.SongPalette
 import io.github.adagar.jamcapture.ui.theme.ThemeMode
 import io.github.adagar.jamcapture.util.formatDuration
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -361,6 +366,29 @@ private fun SessionContent(session: Session, number: Int, onBack: () -> Unit, mo
         }
     }
 
+    // A song (or short bit) being cut for sharing; only one at a time.
+    var cutting by remember(session.id) { mutableStateOf(false) }
+
+    fun shareSegment(segment: Segment, number: Int) {
+        if (cutting) return
+        cutting = true
+        toast.show(cuttingLabel(segment.kind, number))
+        scope.launch {
+            try {
+                shareClip(context, toast, session, segment, number)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: NotEnoughSpaceException) {
+                toast.show("NOT ENOUGH SPACE")
+            } catch (e: Exception) {
+                Log.w(TAG, "Couldn't cut ${segment.kind} $number of ${session.audioPath}", e)
+                toast.show(if (segment.kind == SegmentKind.SONG) "CAN'T CUT THIS SONG" else "CAN'T CUT THIS BIT")
+            } finally {
+                cutting = false
+            }
+        }
+    }
+
     val phase: SessionPhase = when {
         state == AnalysisState.RUNNING -> SessionPhase.Analyzing(progress)
         state == AnalysisState.FAILED -> SessionPhase.Failed
@@ -379,9 +407,11 @@ private fun SessionContent(session: Session, number: Int, onBack: () -> Unit, mo
         playback = playback,
         actions = actions,
         canShare = frames != null,
+        cutting = cutting,
         onBack = onBack,
         onReanalyze = { reanalyze() },
         onShare = { share() },
+        onShareSegment = { segment, number -> shareSegment(segment, number) },
         onSettingsChange = { transform -> settings = transform(settings) },
         onSettingsChangeFinished = { SegmenterPrefs.save(context, settings) },
         onResetSettings = {
@@ -453,6 +483,8 @@ private fun SessionBody(
     onSettingsChangeFinished: () -> Unit,
     onResetSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    cutting: Boolean = false,
+    onShareSegment: (Segment, Int) -> Unit = { _, _ -> },
 ) {
     val colors = JamTheme.colors
     val type = JamTheme.type
@@ -566,6 +598,8 @@ private fun SessionBody(
                 actions = actions,
                 bitsExpanded = bitsExpanded,
                 onToggleBits = { bitsExpanded = !bitsExpanded },
+                cutting = cutting,
+                onShareSegment = onShareSegment,
                 onSettingsChange = onSettingsChange,
                 onSettingsChangeFinished = onSettingsChangeFinished,
                 onResetSettings = onResetSettings,
@@ -611,6 +645,8 @@ private fun LazyListScope.doneItems(
     actions: PlaybackActions,
     bitsExpanded: Boolean,
     onToggleBits: () -> Unit,
+    cutting: Boolean,
+    onShareSegment: (Segment, Int) -> Unit,
     onSettingsChange: ((SegmenterSettings) -> SegmenterSettings) -> Unit,
     onSettingsChangeFinished: () -> Unit,
     onResetSettings: () -> Unit,
@@ -685,6 +721,8 @@ private fun LazyListScope.doneItems(
                 playingBetween = playback.playingBetween,
                 positionMs = playback.positionMs,
                 onToggle = { actions.onDetailKey(detail) },
+                onShare = { onShareSegment(detail, n) },
+                sharing = cutting,
                 modifier = Modifier.padding(top = JamSpacing.s3),
             )
         }
@@ -1050,6 +1088,32 @@ private suspend fun shareAnalysis(
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     try {
         context.startActivity(Intent.createChooser(send, "Share analysis"))
+    } catch (e: ActivityNotFoundException) {
+        toast.show("NO APP CAN TAKE THE FILE")
+    }
+}
+
+/**
+ * Cuts [segment] (song or short bit [number]) out of [session] into the share cache and opens
+ * the share sheet with it.
+ */
+private suspend fun shareClip(
+    context: Context,
+    toast: JamToastState,
+    session: Session,
+    segment: Segment,
+    number: Int,
+) {
+    val uri = ClipExporter.export(context, session, segment, number)
+    val name = clipFileName(session.startedAt, segment.kind, number)
+    val send = Intent(Intent.ACTION_SEND)
+        .setType("audio/mp4")
+        .putExtra(Intent.EXTRA_STREAM, uri)
+        .putExtra(Intent.EXTRA_TITLE, name.removeSuffix(".m4a"))
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    val title = if (segment.kind == SegmentKind.SONG) "Share song" else "Share short bit"
+    try {
+        context.startActivity(Intent.createChooser(send, title))
     } catch (e: ActivityNotFoundException) {
         toast.show("NO APP CAN TAKE THE FILE")
     }

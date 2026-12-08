@@ -13,7 +13,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how it works and the roadma
 
 ## Status
 
-Milestone 4 of 7: **the new look.** Record a session with the screen off (hold the stop key for a second to end it); when you stop, the app analyzes it in the background and suggests where each song is. Open a session to see a timeline of the whole recording, tap a song's pad to play it, and adjust the sensitivity faders. The app is dark by default, with a theme key on the Sessions screen, and each song has its own colour and pattern. The design is in [docs/DESIGN.md](docs/DESIGN.md). Next: a better recording view (a between-songs marker button, an input sensitivity knob, a smooth waveform), then editing and saving slices, then a song library for comparing takes over time.
+Milestone 4 of 7: **the new look.** Record a session with the screen off (hold the stop key for a second to end it); when you stop, the app analyzes it in the background and suggests where each song is. Open a session to see a timeline of the whole recording, tap a song's pad to play it, share it as an audio file, and adjust the sensitivity faders. The app is dark by default, with a theme key on the Sessions screen, and each song has its own colour and pattern. The design is in [docs/DESIGN.md](docs/DESIGN.md). Next: a better recording view (a between-songs marker button, an input sensitivity knob, a smooth waveform), then editing and saving slices, then a song library for comparing takes over time.
 
 [TESTING.md](TESTING.md) lists what to look for in each test build. App Info on the phone shows the build as version `0.1.<build number>`.
 
