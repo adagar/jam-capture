@@ -283,9 +283,12 @@ fun PadDetailStrip(
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
     playingBetween: Boolean = false,
+    onShare: (() -> Unit)? = null,
+    sharing: Boolean = false,
 ) {
     val colors = JamTheme.colors
     val type = JamTheme.type
+    val toast = LocalJamToast.current
     val between = playingBetween && !playing
     val live = playing || between
     val range = "${formatDuration(segment.startMs)} – ${formatDuration(segment.endMs)}"
@@ -322,6 +325,18 @@ fun PadDetailStrip(
             )
         }
         DetailReadout(segment = segment, positionMs = positionMs, between = between, live = live)
+        if (onShare != null) {
+            // Shares this segment (not the playhead's place between songs) as an audio file.
+            JamKey(
+                onClick = onShare,
+                icon = AppIcons.Share,
+                contentDescription = "Share $spokenTitle as audio",
+                size = KeySize.S,
+                enabled = !sharing,
+                onLongClick = { toast.show(if (segment.kind == SegmentKind.SONG) "SHARE SONG" else "SHARE BIT") },
+                onLongClickLabel = "Show name",
+            )
+        }
     }
 }
 
@@ -414,6 +429,7 @@ private fun SongPadPreviewContent() {
             playing = true,
             positionMs = { PreviewSongs[1].startMs + 83_000 },
             onToggle = {},
+            onShare = {},
         )
         PadDetailStrip(
             title = "Song 02",

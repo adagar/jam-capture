@@ -32,6 +32,22 @@ App Info on the phone shows the build as `0.1.<build number>`.
 - Dragging a handle while the screen scrolls, or switching apps mid-drag, doesn't leave the edge somewhere odd or sound stuck playing.
 - With TalkBack, the edit strip says where the song starts and ends, and has actions to move each edge earlier or later.
 
+## Sharing a song
+
+- The strip under the pads (with `SONG 03` and its times) has a new **share key** on the right. Press it to send **that song as an audio file**: it says `CUTTING SONG 03` for a moment, then the share sheet opens, so you can send it by Messages, WhatsApp, email, Drive or anything else that takes audio. Long-press the key to see its name.
+- It sends exactly the song shown in the strip, with the edges it has now: **as you edited them**, or at the current fader settings if the session isn't edited. Between songs it's still the last song shown. Open the short bits and tap one, and the key shares that bit instead.
+- The file is called after the session's date and the song's number, like `Jam 2026-08-10 Song 03.m4a`. It's an ordinary `.m4a` that plays on phones and computers.
+- For the app's own recordings, and for recordings imported from the phone's recorder app, it's **instant**, and the sound is exactly the same as in the session (it isn't re-compressed).
+- For imported **WAV, FLAC or MP3** files it takes a few seconds per song, because it has to be converted to `.m4a`. A stereo import stays stereo.
+- Nothing is kept on the phone: the file is only made for sharing, and the app clears it away after a day.
+
+### Worth checking
+- Share a song to yourself (or to Drive), play it there, and check it starts and ends where the strip's times say, with its length matching.
+- Try one from an imported recorder file, and one from an imported WAV: the WAV one should start right on time, with nothing from before the song.
+- Press the share key twice quickly: only one share sheet opens.
+- Leave the screen while it's cutting a long song from a WAV import: no share sheet should pop up later.
+- If something goes wrong you get `CAN'T CUT THIS SONG` instead of a share sheet.
+
 ## Scrubbing
 
 ### Playing through the session
