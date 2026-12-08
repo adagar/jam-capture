@@ -100,6 +100,16 @@ object AppIcons {
         }
     }
 
+    /** Chevron left: nudge an edge earlier. */
+    val NudgeBack: ImageVector by lazy {
+        stroked("Jam.NudgeBack") { moveTo(15f, 6f); lineTo(9f, 12f); lineTo(15f, 18f) }
+    }
+
+    /** Chevron right: nudge an edge later. */
+    val NudgeForward: ImageVector by lazy {
+        stroked("Jam.NudgeForward") { moveTo(9f, 6f); lineTo(15f, 12f); lineTo(9f, 18f) }
+    }
+
     /** An arrow pointing down into an open tray: import recordings. */
     val Import: ImageVector by lazy {
         stroked("Jam.Import") {

@@ -75,17 +75,18 @@ Defaults: threshold 30%, min gap 10 s, min song length 1:15, padding 2 s. They'r
 ```
 Song    (id, name)
 Session (id, startedAt, durationMs, audioPath, analysisState)
+Slice   (id, sessionId, startMs, endMs, kind)   ← songs and short bits edited by hand
 Marker  (id, sessionId, atMs)            ← milestone 5
 Take    (id, sessionId, songId?, startMs, endMs, clipPath?, rating, notes)
 ```
 
-Suggestions aren't stored; they're recomputed from the per-frame numbers and the current settings. Saving a take cuts a standalone `.m4a` clip **without re-encoding** (`MediaExtractor` → `MediaMuxer`), so takes survive if you delete the hour-long recording to free space.
+Suggestions aren't stored; they're recomputed from the per-frame numbers and the current settings. **Editing freezes a session:** the first hand edit (moving an edge, cutting a song in two) saves all of that session's current songs and short bits as `Slice` rows, and from then on it shows those instead of the suggestions, so the faders no longer change it. `BACK TO SUGGESTIONS` (or undoing every edit) deletes its slices and hands it back to the faders. Re-analyzing keeps them, since times in the audio don't change. The edit rules (a slice is at least 3 s, stays inside the recording, and pushes a neighbour it runs into) are pure functions in `analysis-core` (`SliceEdits`), tested on the JVM. Slices are read and written through one app-wide queue (`SliceStore`), so a save made as you leave the screen still lands, and deleting a session deletes its slices. The database went to version 2 for the `slices` table (`MIGRATION_1_2`). Saving a take cuts a standalone `.m4a` clip **without re-encoding** (`MediaExtractor` → `MediaMuxer`), so takes survive if you delete the hour-long recording to free space.
 
 ## Screens
 
 1. **Record:** big start/stop button, timer, level meter, clipping warning. Milestone 5 adds a marker button, an input sensitivity knob, and a scrolling waveform in place of the meter bar.
 2. **Sessions:** sessions by date, with analysis status.
-3. **Slice editor:** waveform of the whole session with suggested songs as colored regions and fragments shown faintly. Drag edges, tap to play, split, merge, add, delete. The sensitivity sliders are below. Save a slice as a take of a song (autocomplete from your song list; naming is optional).
+3. **Slice editor:** (so far: edges and cut, in place on the session screen) waveform of the whole session with suggested songs as colored regions and fragments shown faintly. Drag edges, tap to play, split, merge, add, delete. The sensitivity sliders are below. Save a slice as a take of a song (autocomplete from your song list; naming is optional).
 4. **Songs:** your song list, then one song's takes by date. A/B playback of two takes, durations over time, rating, notes, sharing.
 
 ## Roadmap
@@ -99,6 +100,7 @@ Suggestions aren't stored; they're recomputed from the per-frame numbers and the
    - **Input sensitivity knob:** turn it down so loud talking doesn't reach the red. It has to be real gain, applied to the samples before they're encoded and metered, not just a meter display setting: the red currently means a sample peak above −1 dBFS in the recorded 16-bit audio, so if talking gets there, the recording itself may be clipping. Digital gain can't repair samples that were already clipped, so first check whether capturing in `ENCODING_PCM_FLOAT` gives headroom above 0 dBFS on the Pixel 8 (the gain would then scale that back down before converting to 16-bit), and compare the `UNPROCESSED` and `MIC` sources. Save the setting per session so analysis can account for it.
    - **Smooth waveform:** replace the twitchy bar with a waveform of the last ~15 s that scrolls smoothly. Draw it from a short-window envelope (peak and RMS per ~20 ms), animate it at the display frame rate instead of jumping per audio buffer, and keep the yellow and red zones as guide lines. Clipped moments stay marked in red on the waveform after they scroll by.
 6. **Slice editor:** draggable edges on the timeline, split, merge, add and delete, saving takes as standalone clips. Built in the new style.
+   - ✅ First step: on the session screen, `EDIT` turns the song scrubber into an edit strip with draggable start and end handles, half-second nudge keys, `CUT` at the playhead and `UNDO`; edited sessions are saved and stop following the faders.
 7. **Song library + compare:** takes by song, A/B playback, notes and rating, sharing. Built in the new style.
 
 Later ideas: suggest a slice's song name by comparing key and tempo with earlier takes, tempo trends, backup to Google Drive.

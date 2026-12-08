@@ -108,7 +108,7 @@ object SessionStore {
     }
 
     /**
-     * Deletes a session with its audio and features. For an imported session that's the app's copy;
+     * Deletes a session with its audio, features and edited slices. For an imported session that's the app's copy;
      * the original file it was imported from is never touched.
      */
     suspend fun delete(context: Context, session: Session) = withContext(Dispatchers.IO) {
@@ -116,6 +116,8 @@ object SessionStore {
             .onFailure { Log.w(TAG, "Couldn't cancel analysis of session ${session.id}", it) }
         File(session.audioPath).delete()
         featuresFileFor(session.audioPath).delete()
+        runCatching { SliceStore.delete(context, session.id) }
+            .onFailure { Log.w(TAG, "Couldn't delete the slices of session ${session.id}", it) }
         AppDatabase.get(context).sessionDao().delete(session)
     }
 }

@@ -18,7 +18,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -30,8 +29,6 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -44,7 +41,6 @@ import io.github.adagar.jamcapture.ui.theme.drawShortBitHatch
 import io.github.adagar.jamcapture.ui.theme.drawSongFill
 import io.github.adagar.jamcapture.util.formatDuration
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.sin
 
 private val ScrubberBedHeight = 64.dp
@@ -154,66 +150,25 @@ fun SongScrubber(
                 val bedH = h - bedTop
                 val hairline = 1.dp.toPx()
 
-                // Bars: the max score of the frames under each column, at least 2dp wide, with
-                // 1dp gaps once they're 4dp wide and none below that (DESIGN.md §3).
-                val frameMs = AnalysisConstants.FRAME_MS
-                val firstFrame = (segment.startMs / frameMs).toInt()
-                val endFrame = ((segment.endMs + frameMs - 1) / frameMs).toInt()
-                val frameCount = max(endFrame - firstFrame, 0)
-                val columns = min(frameCount, max((w / ScrubberMinColumn.toPx()).toInt(), 1))
-                val bars = Path()
-                if (score != null && score.isNotEmpty() && columns > 0) {
-                    val colW = w / columns
-                    val gap = if (colW >= 4.dp.toPx()) 1.dp.toPx() else 0f
-                    val barMaxH = bedH - 4.dp.toPx()
-                    for (c in 0 until columns) {
-                        val from = firstFrame + (c.toLong() * frameCount / columns).toInt()
-                        val to = max(firstFrame + ((c + 1).toLong() * frameCount / columns).toInt(), from + 1)
-                        var peak = 0f
-                        var i = from
-                        val end = min(to, score.size)
-                        while (i < end) {
-                            if (score[i] > peak) peak = score[i]
-                            i++
-                        }
-                        val p = peak.coerceIn(0f, 1f)
-                        if (p <= 0f) continue
-                        val left = c * colW
-                        bars.addRect(Rect(left, h - p * barMaxH, left + max(colW - gap, 1f), h))
-                    }
-                }
-
-                // Ruler from the segment's start: ticks and labels that never collide, plus the end.
-                val tickXs = ArrayList<Float>()
-                val majorXs = ArrayList<Float>()
-                val labels = ArrayList<Pair<Float, TextLayoutResult>>()
-                if (span > 0) {
-                    val endLabel = textMeasurer.measure(formatDuration(span), rulerStyle)
-                    val endLeft = w - endLabel.size.width
-                    val labelGap = 8.dp.toPx()
-                    val pad = 3.dp.toPx()
-                    val spacing = rulerSpacing(span, w, endLabel.size.width + pad, labelGap)
-                    var lastRight = Float.NEGATIVE_INFINITY
-                    var t = 0L
-                    while (t < span) {
-                        val x = t.toFloat() / span * w
-                        if (t % spacing.labelMs == 0L) {
-                            majorXs += x
-                            val label = textMeasurer.measure(formatDuration(t), rulerStyle)
-                            val left = x + pad
-                            val right = left + label.size.width
-                            if (left >= lastRight + labelGap && right + labelGap <= endLeft) {
-                                labels += left to label
-                                lastRight = right
-                            }
-                        } else {
-                            tickXs += x
-                        }
-                        t += spacing.tickMs
-                    }
-                    majorXs += w - hairline / 2
-                    labels += endLeft - pad to endLabel
-                }
+                val bars = scoreBarsPath(
+                    score,
+                    segment.startMs,
+                    segment.endMs,
+                    w,
+                    bottom = h,
+                    maxHeight = bedH - 4.dp.toPx(),
+                    minColumn = ScrubberMinColumn,
+                )
+                // Ruler from the segment's start, with its length at the right end.
+                val ruler = rulerLayout(
+                    0L,
+                    span,
+                    w,
+                    textMeasurer,
+                    rulerStyle,
+                    label = ::formatDuration,
+                    endLabel = formatDuration(span),
+                )
                 val playheadPath = Path()
 
                 onDrawBehind {
@@ -221,20 +176,7 @@ fun SongScrubber(
                     drawRect(colors.sunken, Offset(0f, bedTop), Size(w, bedH))
 
                     // Ruler.
-                    for (x in tickXs) {
-                        drawLine(
-                            colors.inkMuted,
-                            Offset(x, bedTop - 4.dp.toPx()),
-                            Offset(x, bedTop),
-                            strokeWidth = hairline,
-                        )
-                    }
-                    for (x in majorXs) {
-                        drawLine(colors.inkMuted, Offset(x, 0f), Offset(x, bedTop), strokeWidth = hairline)
-                    }
-                    for ((left, label) in labels) {
-                        drawText(label, color = colors.inkMuted, topLeft = Offset(left, 0f))
-                    }
+                    drawRuler(ruler, bedTop, colors)
 
                     // Bars, filled with the song's colour and pattern (or short-bit hatching).
                     clipPath(bars) {

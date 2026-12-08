@@ -1,8 +1,10 @@
 package io.github.adagar.jamcapture.ui.components
 
 import io.github.adagar.jamcapture.analysis.Segment
+import io.github.adagar.jamcapture.analysis.SliceEdits
+import kotlin.math.abs
 
-// Pure geometry for the timeline and the song scrubber, kept free of Android so it's unit tested.
+// Pure geometry for the timeline, the song scrubber and the edit strip, kept free of Android so it's unit tested.
 
 /** Ruler spacing: a label (and a major tick) every [labelMs], a minor tick every [tickMs]. */
 internal data class RulerSpacing(val labelMs: Long, val tickMs: Long)
@@ -98,4 +100,22 @@ internal fun spokenPositionMs(
     if (!moving) return positionMs.coerceAtLeast(0L) / 1000 * 1000
     val step = stepMs.coerceAtLeast(1_000L)
     return (anchorMs + Math.floorDiv(positionMs - anchorMs, step) * step).coerceAtLeast(0L)
+}
+
+/**
+ * Which slice edge a drag that starts at [x] grabs, given the edges at [startX] and [endX]: the
+ * nearer one within [reachPx], or null to scrub instead. When both are as near (they overlap on
+ * a short slice), a drag from their left takes the start and one from their right the end, so
+ * the slice can always be made longer.
+ */
+internal fun grabbedEdge(x: Float, startX: Float, endX: Float, reachPx: Float): SliceEdits.Edge? {
+    val toStart = abs(x - startX)
+    val toEnd = abs(x - endX)
+    if (minOf(toStart, toEnd) > reachPx) return null
+    return when {
+        toStart < toEnd -> SliceEdits.Edge.START
+        toEnd < toStart -> SliceEdits.Edge.END
+        x <= (startX + endX) / 2 -> SliceEdits.Edge.START
+        else -> SliceEdits.Edge.END
+    }
 }

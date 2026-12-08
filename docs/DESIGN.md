@@ -180,6 +180,18 @@ A zoomed strip for the selected song (or short bit), under the detail strip. Ful
 - **Tap or drag** scrubs within the song, clamped to its start and end, with the same audio snippets as the timeline. Letting go plays on, past the song's end if it gets there.
 - TalkBack: "Song 3 position, 1 minute 20 seconds of 4 minutes 47 seconds", adjustable in 5 s steps. Like the timeline, the position is updated at most every 10 s while it plays.
 
+### Edit strip (`SliceEditStrip`)
+
+Replaces the song scrubber while a song (or short bit) is being edited: `EDIT` under the scrubber, then `DONE`. Full width, 16dp ruler + 88dp `sunken` bed, 1dp `edge` outline, square corners.
+- **Window:** the song plus a margin on each side of 15 s or 15% of its length, whichever is more, clamped to the recording, so an edge can move outward as well as in. The window holds still while an edge is dragged and is recomputed on release.
+- **Bars:** the score over the whole window. Inside the song they're in its colour and pattern (short-bit hatching for a short bit), neighbours at 35%, the rest `inkMuted` at 35%; the song's span also gets a 14% tint so it shows where the bars are low. The ruler shows times in the recording.
+- **Handles:** at the start and end, a 2dp `ink` line the full bed height with an 8x24dp grip just inside the song (`signal` while dragged, with the edge's time beside it). A horizontal drag starting within 24dp of a handle (a 48dp target) moves that edge; when the two overlap, a drag from their left takes the start and from their right the end. You hear snippets at the edge as it moves, like scrubbing; letting go of the start plays from the new start, letting go of the end plays the last 3 s up to it. A `CLOCK_TICK` per 0.5 s.
+- **Rules:** a slice is never shorter than 3 s and stays inside the recording. Dragging into a neighbour pushes that neighbour's edge along, down to its own 3 s, then stops; dragging away leaves the neighbour where it is.
+- **Elsewhere** a tap plays from there and a drag scrubs, across the whole window (not clamped to the song), so what's just outside it can be heard.
+- Under it: `START ◀ 12:04.0 ▶` and `END ◀ 16:51.0 ▶` (`label`, `KeySize.S` chevron keys, `readoutM` to a tenth of a second), each press moving the edge 0.5 s and playing from it; then `[CUT] [UNDO] … [DONE]`. `CUT` splits the song at the playhead into two of the same kind (both halves at least 3 s; otherwise a `REJECT` and a toast) and carries on editing the second half. While editing, the song's pad gets the 2dp `ink` outline (`selected`), and tapping another pad edits that one.
+- **Edited sessions:** the first edit saves the session's songs and short bits as its own. The faders then don't change it: the sensitivity panel shows `You edited this session's songs by hand…` and a wide `BACK TO SUGGESTIONS` key, and the timeline drops the threshold line. `UNDO` (also beside `EDIT` when there's something to undo) steps back through the edits made since the screen opened, back to the suggestions.
+- TalkBack: "Song 3 edges", "Starts at 12 minutes 4 seconds, ends at 16 minutes 51 seconds", with actions "Move start earlier/later" and "Move end earlier/later"; the nudge keys and readouts say the same.
+
 ### List row (`JamRow`)
 
 64dp min height, full width, a 1dp `rule` under it, no card. Left: a `KeySize.S` play key (glyph only, toggles to stop). Middle: name in `label` (`SONG 03`) and range in `caption` (`12:04 – 16:51`). Right: duration in `readoutM`. When playing: name in `signalText`, a 2dp `signal` progress line runs along the bottom rule. Pressed row: `sunken` fill.
@@ -384,6 +396,7 @@ Wireframes are 40 characters wide (one character ≈ 9dp). `[ ]` = key, `( )` = 
 - Edge handles are 48dp-wide touch targets around a 2dp `ink` line, with a `signal` grip when selected.
 - Split at the playhead; merge the selected song with the next; add creates a 30s block at the playhead.
 - Saved slices get a solid `ink` outline in the lane and a small `T` tag.
+- First step, built: moving edges and cutting happen in place on the session screen, in the **edit strip** (§3), with nudge keys standing in for the jog knob. Merge, add, delete and saving takes come next.
 
 ### Song library (milestone 7, sketch)
 
