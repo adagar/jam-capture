@@ -127,7 +127,7 @@ class ScrubMathTest {
     }
 
     @Test
-    fun `overlapping edges: the side the drag starts on decides`() {
+    fun `with overlapping edges the side the drag starts on decides`() {
         assertEquals(Edge.START, grabbedEdge(95f, 100f, 104f, 24f))
         assertEquals(Edge.END, grabbedEdge(110f, 100f, 104f, 24f))
         assertEquals(Edge.START, grabbedEdge(99f, 100f, 100f, 24f))
