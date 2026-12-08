@@ -6,6 +6,17 @@ App Info on the phone shows the build as `0.1.<build number>`.
 
 ## Scrubbing
 
+### Moving the threshold on the timeline
+- **Touch and hold the dashed threshold line** in the timeline (the one with the `THR 30` tag). After a moment you feel a buzz and the line turns solid orange, with an orange `THR` tag.
+- Keeping your finger down, **slide up or down** to move it: up finds fewer, louder songs; down finds quieter ones. The songs on the timeline, the pads and the `01 THRESHOLD` fader change as you move, so you can see what each value finds before you let go. You feel a tick for each 1%, and a firmer click at the default (30).
+- Let go and it stays there, for every session, just like moving the fader.
+
+### Worth checking (threshold)
+- A quick tap or a sideways drag on the line still plays or scrubs as before; only holding still picks it up.
+- While you hold the line, the screen doesn't scroll and the playhead doesn't move.
+- The line doesn't jump when you pick it up, and it stops at 5 and 90.
+- With your finger near the right end, the `THR` tag moves to the left end so you can read it.
+
 ### Playing through the session
 - Playing no longer stops at the end of a song. Tap a song pad: it plays the song from its start and **carries on** through the talking, short bits and the next song, to the end of the recording.
 - As it plays, the song (or short bit) it's in **lights up**: its pad gets the orange outline, its block on the timeline is outlined, and the strip under the pads switches to it. Between songs, the last song stays shown.

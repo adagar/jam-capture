@@ -26,6 +26,11 @@ class Haptics internal constructor(private val view: View) {
         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
     }
 
+    /** A long press picked something up (the timeline's threshold line). */
+    fun longPress() {
+        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+    }
+
     /** Recording started, recording stopped by holding, a take saved. */
     fun confirm() {
         val constant = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {

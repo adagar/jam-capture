@@ -115,4 +115,44 @@ class ScrubMathTest {
         assertEquals(65_500L, spokenPositionMs(70_000, moving = true, anchorMs = 75_500))
         assertEquals(0L, spokenPositionMs(1_000, moving = true, anchorMs = 75_500))
     }
+
+    @Test
+    fun `the threshold line sits its share of the way up the score area`() {
+        // Score area from y = 16 (100 %) down to y = 100 (0 %).
+        assertEquals(100f, thresholdLineY(0f, 16f, 100f), 0.001f)
+        assertEquals(16f, thresholdLineY(1f, 16f, 100f), 0.001f)
+        assertEquals(74.8f, thresholdLineY(0.30f, 16f, 100f), 0.001f)
+        // Out-of-range values stay on the area.
+        assertEquals(16f, thresholdLineY(1.4f, 16f, 100f), 0.001f)
+    }
+
+    @Test
+    fun `a touch near the threshold line picks it up`() {
+        // 30 % on 16..100 is at y = 74.8.
+        assertTrue(isOnThresholdLine(74.8f, 0.30f, 16f, 100f, 20f))
+        assertTrue(isOnThresholdLine(94.5f, 0.30f, 16f, 100f, 20f))
+        assertTrue(isOnThresholdLine(55f, 0.30f, 16f, 100f, 20f))
+        assertFalse(isOnThresholdLine(95f, 0.30f, 16f, 100f, 20f))
+        assertFalse(isOnThresholdLine(30f, 0.30f, 16f, 100f, 20f))
+        // No score area, nothing to pick up.
+        assertFalse(isOnThresholdLine(50f, 0.30f, 100f, 100f, 20f))
+    }
+
+    @Test
+    fun `dragging the threshold line moves it relative to where it was picked up`() {
+        val range = 0.05f..0.90f
+        // Not moving keeps it.
+        assertEquals(0.30f, draggedThreshold(0.30f, 0f, 100f, range, 0.01f), 0.0001f)
+        // Up (negative dy) raises it, down lowers it, by the share of the area moved.
+        assertEquals(0.40f, draggedThreshold(0.30f, -10f, 100f, range, 0.01f), 0.0001f)
+        assertEquals(0.25f, draggedThreshold(0.30f, 5f, 100f, range, 0.01f), 0.0001f)
+        // Snapped to 1 % steps.
+        assertEquals(0.33f, draggedThreshold(0.30f, -3.4f, 100f, range, 0.01f), 0.0001f)
+        assertEquals(0.34f, draggedThreshold(0.30f, -3.6f, 100f, range, 0.01f), 0.0001f)
+        // Kept in range.
+        assertEquals(0.90f, draggedThreshold(0.30f, -500f, 100f, range, 0.01f), 0.0001f)
+        assertEquals(0.05f, draggedThreshold(0.30f, 500f, 100f, range, 0.01f), 0.0001f)
+        // No area to drag on: it stays where it was.
+        assertEquals(0.30f, draggedThreshold(0.30f, -40f, 0f, range, 0.01f), 0.0001f)
+    }
 }

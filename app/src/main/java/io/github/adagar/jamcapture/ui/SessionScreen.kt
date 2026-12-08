@@ -648,6 +648,10 @@ private fun LazyListScope.doneItems(
             onScrub = actions.onScrub,
             onScrubEnd = actions.onScrubEnd,
             onScrubCancel = actions.onScrubCancel,
+            thresholdRange = SegmenterSettings.THRESHOLD_RANGE,
+            thresholdDefault = SegmenterSettings.DEFAULT.threshold,
+            onThresholdChange = { v -> onSettingsChange { it.copy(threshold = v) } },
+            onThresholdChangeFinished = onSettingsChangeFinished,
         )
     }
 

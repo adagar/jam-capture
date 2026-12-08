@@ -1,6 +1,8 @@
 package io.github.adagar.jamcapture.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -27,6 +29,10 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -40,6 +46,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.adagar.jamcapture.analysis.AnalysisConstants
 import io.github.adagar.jamcapture.analysis.Segment
@@ -51,6 +58,7 @@ import io.github.adagar.jamcapture.ui.theme.drawShortBitHatch
 import io.github.adagar.jamcapture.ui.theme.drawSongFill
 import io.github.adagar.jamcapture.util.formatDuration
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -63,6 +71,15 @@ private val TimelineLaneHeight = 20.dp
 private val TimelineScoreColumn = 2.dp
 private const val TimelineTickMs = 5 * 60_000L
 private const val TimelineLabelMs = 15 * 60_000L
+
+/** How far above or below the threshold line a long press still picks it up. */
+private val TimelineThresholdGrab = 16.dp
+
+/** The threshold moves in 1% steps, like its fader. */
+private const val TimelineThresholdStep = 0.01f
+
+/** At most one step tick per this long while dragging the threshold, like a fader. */
+private const val TimelineThresholdTickMs = 30L
 
 /** TalkBack's adjust gestures move the session playhead about this much. */
 private const val TimelineAccessibilityStepMs = 30_000L
@@ -88,6 +105,14 @@ private const val TimelineAccessibilityStepMs = 30_000L
  * it hears the position to the second when paused or right after its own seek, and at most
  * every 10 s while it plays, so a focused timeline isn't re-announced every second.
  *
+ * With [onThresholdChange], touching and holding the [threshold] line picks it up (a long-press
+ * haptic, and the line and its tag turn signal): dragging up or down then moves it in 1% steps
+ * within [thresholdRange], calling [onThresholdChange] with each new value so the songs can be
+ * found again while the finger is down, with a tick per step and a stronger one at
+ * [thresholdDefault]. [onThresholdChangeFinished] follows when the finger lifts (or the gesture
+ * is cancelled). The drag is relative, so the line doesn't jump when it's picked up, and while
+ * it's held the timeline neither scrubs nor plays, and the screen doesn't scroll.
+ *
  * With no segments it's an empty bed (with a ruler if [totalMs] is known), and [overlay] is
  * drawn centred in the bed, for the queued and analyzing states.
  */
@@ -106,6 +131,10 @@ fun SessionTimeline(
     onScrub: ((Long) -> Unit)? = null,
     onScrubEnd: ((Long) -> Unit)? = null,
     onScrubCancel: (() -> Unit)? = null,
+    thresholdRange: ClosedFloatingPointRange<Float> = 0f..1f,
+    thresholdDefault: Float? = null,
+    onThresholdChange: ((Float) -> Unit)? = null,
+    onThresholdChangeFinished: () -> Unit = {},
     overlay: @Composable BoxScope.() -> Unit = {},
 ) {
     val colors = JamTheme.colors
@@ -121,7 +150,10 @@ fun SessionTimeline(
         with(density) { max(TimelineMinRulerHeight.toPx(), text.size.height.toFloat()).toDp() }
     }
     val canSeek = onTapTime != null && totalMs > 0
-    val description = remember(segments, totalMs, canSeek) { timelineDescription(segments, totalMs, canSeek) }
+    val canAdjust = onThresholdChange != null && threshold != null
+    val description = remember(segments, totalMs, canSeek, canAdjust) {
+        timelineDescription(segments, totalMs, canSeek, canAdjust)
+    }
     val songs = remember(segments) { segments.filter { it.kind == SegmentKind.SONG } }
     val haptics = rememberHaptics()
     val currentTotalMs by rememberUpdatedState(totalMs)
@@ -130,6 +162,10 @@ fun SessionTimeline(
     val currentPlayhead by rememberUpdatedState(playheadMs)
     val currentActive by rememberUpdatedState(playheadActive)
     var dragging by remember { mutableStateOf(false) }
+    // Whether a finger holds the threshold line, and whether its tag moved to the left end to
+    // stay clear of a finger near the right.
+    var adjusting by remember { mutableStateOf(false) }
+    var tagAtLeft by remember { mutableStateOf(false) }
     // The last scrub time, to tick when a drag crosses a segment edge; -1 at the start of a drag.
     val lastScrubMs = remember { longArrayOf(-1L) }
 
@@ -204,6 +240,22 @@ fun SessionTimeline(
                     onScrubEnd = onScrubEnd,
                     onScrubCancel = onScrubCancel,
                     onDraggingChange = { dragging = it },
+                )
+                .thresholdDrag(
+                    enabled = canAdjust,
+                    threshold = threshold,
+                    range = thresholdRange,
+                    defaultValue = thresholdDefault,
+                    scoreTop = rulerHeight,
+                    onPickUp = { x, width ->
+                        tagAtLeft = x > width / 2
+                        adjusting = true
+                    },
+                    onChange = { v -> onThresholdChange?.invoke(v) },
+                    onDrop = {
+                        adjusting = false
+                        onThresholdChangeFinished()
+                    },
                 )
                 .drawWithCache {
                     val w = size.width
@@ -352,24 +404,43 @@ fun SessionTimeline(
                             }
                         }
 
-                        // Threshold, with its tag at the right end on a ground patch.
+                        // Threshold, with its tag at the right end on a ground patch. While a finger
+                        // holds it: a solid 2dp signal line (ink-edged in the light theme, like the
+                        // playhead) and a signal tag, at the left end if the finger is on the right.
                         if (threshold != null) {
-                            val y = laneTop - threshold.coerceIn(0f, 1f) * scoreH
-                            drawLine(
-                                colors.ink.copy(alpha = 0.7f),
-                                Offset(0f, y),
-                                Offset(w, y),
-                                strokeWidth = hairline,
-                                pathEffect = dash,
-                            )
+                            val y = thresholdLineY(threshold, bedTop, laneTop)
+                            val held = adjusting
+                            if (held) {
+                                val line = 2.dp.toPx()
+                                if (!colors.isDark) {
+                                    drawLine(colors.ink, Offset(0f, y), Offset(w, y), strokeWidth = line + 2 * hairline)
+                                }
+                                drawLine(colors.signal, Offset(0f, y), Offset(w, y), strokeWidth = line)
+                            } else {
+                                drawLine(
+                                    colors.ink.copy(alpha = 0.7f),
+                                    Offset(0f, y),
+                                    Offset(w, y),
+                                    strokeWidth = hairline,
+                                    pathEffect = dash,
+                                )
+                            }
                             if (thresholdTag != null) {
                                 val padX = 3.dp.toPx()
                                 val tw = thresholdTag.size.width
                                 val th = thresholdTag.size.height
-                                val tagLeft = w - 4.dp.toPx() - tw - padX
+                                val tagLeft = if (held && tagAtLeft) 4.dp.toPx() + padX else w - 4.dp.toPx() - tw - padX
                                 val tagTop = (y - th / 2).coerceIn(bedTop + hairline, max(bedTop + hairline, laneTop - th))
-                                drawRect(colors.ground, Offset(tagLeft - padX, tagTop), Size(tw + 2 * padX, th.toFloat()))
-                                drawText(thresholdTag, color = colors.ink, topLeft = Offset(tagLeft, tagTop))
+                                drawRect(
+                                    if (held) colors.signal else colors.ground,
+                                    Offset(tagLeft - padX, tagTop),
+                                    Size(tw + 2 * padX, th.toFloat()),
+                                )
+                                drawText(
+                                    thresholdTag,
+                                    color = if (held) colors.onSignal else colors.ink,
+                                    topLeft = Offset(tagLeft, tagTop),
+                                )
                             }
                         }
 
@@ -434,6 +505,109 @@ fun SessionTimeline(
 }
 
 /**
+ * Picking up the threshold line on the timeline: a long press within [TimelineThresholdGrab] of
+ * the line for [threshold] (drawn on the score area between [scoreTop] and the song lane) calls
+ * [onPickUp] with the finger's x and the strip's width, then [onChange] with each new value as
+ * the finger moves up or down (relative to where it was picked up; see [draggedThreshold]), and
+ * [onDrop] when it lifts or the gesture is cancelled.
+ *
+ * Until the long press fires, moving past the touch slop (a scrub or a scroll taking over) or
+ * lifting lets it go, so a tap or a drag on the line still plays or scrubs. Once held, it takes
+ * every change for itself on the initial pass, so neither the timeline's tap and scrub nor the
+ * list around it see the finger.
+ */
+@Composable
+private fun Modifier.thresholdDrag(
+    enabled: Boolean,
+    threshold: Float?,
+    range: ClosedFloatingPointRange<Float>,
+    defaultValue: Float?,
+    scoreTop: Dp,
+    onPickUp: (x: Float, width: Int) -> Unit,
+    onChange: (Float) -> Unit,
+    onDrop: () -> Unit,
+): Modifier {
+    val haptics = rememberHaptics()
+    val currentThreshold by rememberUpdatedState(threshold)
+    val currentRange by rememberUpdatedState(range)
+    val currentDefault by rememberUpdatedState(defaultValue)
+    val currentScoreTop by rememberUpdatedState(scoreTop)
+    val currentOnPickUp by rememberUpdatedState(onPickUp)
+    val currentOnChange by rememberUpdatedState(onChange)
+    val currentOnDrop by rememberUpdatedState(onDrop)
+    return pointerInput(enabled) {
+        if (!enabled) return@pointerInput
+        awaitEachGesture {
+            val down = awaitFirstDown()
+            val start = currentThreshold ?: return@awaitEachGesture
+            val top = currentScoreTop.toPx()
+            val bottom = size.height - TimelineLaneHeight.toPx()
+            if (!isOnThresholdLine(down.position.y, start, top, bottom, TimelineThresholdGrab.toPx())) {
+                return@awaitEachGesture
+            }
+            var held = down.position
+            val letGo = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                awaitLetGo(down) { held = it.position }
+            }
+            if (letGo != null) return@awaitEachGesture
+
+            haptics.longPress()
+            currentOnPickUp(held.x, size.width)
+            val range = currentRange
+            val default = currentDefault
+            var last = start
+            var lastTickAt = 0L
+            try {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    event.changes.forEach { it.consume() }
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    if (!change.pressed) break
+                    val value = draggedThreshold(
+                        start,
+                        change.position.y - held.y,
+                        bottom - top,
+                        range,
+                        TimelineThresholdStep,
+                    )
+                    if (value == last) continue
+                    last = value
+                    currentOnChange(value)
+                    if (default != null && abs(value - default) < TimelineThresholdStep / 2) {
+                        // A stronger click at the default, like the fader.
+                        haptics.tap()
+                        lastTickAt = change.uptimeMillis
+                    } else if (change.uptimeMillis - lastTickAt >= TimelineThresholdTickMs) {
+                        haptics.tick()
+                        lastTickAt = change.uptimeMillis
+                    }
+                }
+            } finally {
+                // Lifted, or cancelled (the timeline left the composition mid-drag): drop it either
+                // way, so the value is saved and the line goes back to its resting look.
+                currentOnDrop()
+            }
+        }
+    }
+}
+
+/**
+ * Waits while [down] stays pressed and within the touch slop, calling [onMove] as it moves;
+ * returns once it lifts, leaves the slop or another handler consumes it.
+ */
+private suspend fun AwaitPointerEventScope.awaitLetGo(
+    down: PointerInputChange,
+    onMove: (PointerInputChange) -> Unit,
+) {
+    while (true) {
+        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: return
+        if (!change.pressed || change.isConsumed) return
+        if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) return
+        onMove(change)
+    }
+}
+
+/**
  * A ruler label: H:MM (`0:15`, `1:02`) for sessions of an hour or more, M:SS (`15:00`, `0:42`)
  * for shorter ones, so a short session's end isn't labelled `0:00`.
  */
@@ -449,7 +623,12 @@ private fun rulerLabel(ms: Long, totalMs: Long): String {
 }
 
 /** "Timeline, 1 hour 2 minutes, 5 songs. Song 1, 3:12 to 7:40. …" */
-private fun timelineDescription(segments: List<Segment>, totalMs: Long, canSeek: Boolean): String {
+private fun timelineDescription(
+    segments: List<Segment>,
+    totalMs: Long,
+    canSeek: Boolean,
+    canAdjust: Boolean,
+): String {
     val songs = segments.filter { it.kind == SegmentKind.SONG }
     val bits = segments.size - songs.size
     return buildString {
@@ -467,6 +646,7 @@ private fun timelineDescription(segments: List<Segment>, totalMs: Long, canSeek:
         }
         if (bits == 1) append(" 1 short bit.") else if (bits > 1) append(" $bits short bits.")
         if (canSeek) append(" Tap to play from there, drag to scrub.")
+        if (canAdjust) append(" Touch and hold the threshold line to move it.")
     }
 }
 
@@ -513,6 +693,9 @@ private fun SessionTimelinePreviewContent() {
             onScrubStart = {},
             onScrub = {},
             onScrubEnd = {},
+            thresholdRange = 0.05f..0.90f,
+            thresholdDefault = 0.30f,
+            onThresholdChange = {},
         )
         SessionTimeline(totalMs = PreviewTotalMs) {
             DotProgress(progress = 0.4f)

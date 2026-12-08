@@ -1,6 +1,8 @@
 package io.github.adagar.jamcapture.ui.components
 
 import io.github.adagar.jamcapture.analysis.Segment
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 // Pure geometry for the timeline and the song scrubber, kept free of Android so it's unit tested.
 
@@ -76,6 +78,33 @@ internal fun scrubLabelLeft(x: Float, labelWidthPx: Float, gapPx: Float, widthPx
     val right = x + gapPx
     val left = if (right + labelWidthPx <= widthPx) right else x - gapPx - labelWidthPx
     return left.coerceIn(0f, (widthPx - labelWidthPx).coerceAtLeast(0f))
+}
+
+/** The y of the threshold line for [threshold] (0..1) on a score area from [top] (1) down to [bottom] (0). */
+internal fun thresholdLineY(threshold: Float, top: Float, bottom: Float): Float =
+    bottom - threshold.coerceIn(0f, 1f) * (bottom - top)
+
+/** Whether a touch at [y] is within [grabPx] of the line for [threshold] on a score area from [top] to [bottom]. */
+internal fun isOnThresholdLine(y: Float, threshold: Float, top: Float, bottom: Float, grabPx: Float): Boolean =
+    bottom > top && abs(y - thresholdLineY(threshold, top, bottom)) <= grabPx
+
+/**
+ * The threshold after the finger holding its line has moved [dyPx] (down is positive) on a score
+ * area [heightPx] tall, from [startValue]: relative, so picking the line up doesn't make it jump.
+ * Snapped to [step]s from the start of [range] (like the threshold fader) and kept in [range].
+ */
+internal fun draggedThreshold(
+    startValue: Float,
+    dyPx: Float,
+    heightPx: Float,
+    range: ClosedFloatingPointRange<Float>,
+    step: Float,
+): Float {
+    val raw = if (heightPx > 0f) startValue - dyPx / heightPx else startValue
+    if (step <= 0f) return raw.coerceIn(range)
+    val steps = ((range.endInclusive - range.start) / step).roundToInt().coerceAtLeast(0)
+    val index = ((raw - range.start) / step).roundToInt().coerceIn(0, steps)
+    return (range.start + index * step).coerceIn(range)
 }
 
 /** While the playhead moves (playing or scrubbing), TalkBack hears where it is at most this often. */
