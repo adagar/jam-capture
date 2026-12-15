@@ -7,6 +7,14 @@ import org.junit.Test
 
 class FormatTest {
     @Test
+    fun tenths() {
+        assertEquals("0:00.0", formatTenths(0))
+        assertEquals("12:04.2", formatTenths(724_299))
+        assertEquals("1:02:13.4", formatTenths(3_733_450))
+        assertEquals("0:00.0", formatTenths(-5))
+    }
+
+    @Test
     fun durations() {
         assertEquals("0:00", formatDuration(0))
         assertEquals("0:59", formatDuration(59_999))

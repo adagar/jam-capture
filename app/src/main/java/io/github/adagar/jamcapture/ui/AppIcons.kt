@@ -132,6 +132,26 @@ object AppIcons {
         stroked("Jam.Collapse") { moveTo(6f, 15f); lineTo(12f, 9f); lineTo(18f, 15f) }
     }
 
+    /** Scissors: edit a session's songs. */
+    val Edit: ImageVector by lazy {
+        stroked("Jam.Edit") {
+            circle(7f, 18f, 3f)
+            circle(17f, 18f, 3f)
+            moveTo(9f, 16f); lineTo(18f, 3f)
+            moveTo(15f, 16f); lineTo(6f, 3f)
+        }
+    }
+
+    /** An arrow curling back to the left: undo. */
+    val Undo: ImageVector by lazy {
+        stroked("Jam.Undo") {
+            moveTo(8f, 5f); lineTo(4f, 9f); lineTo(8f, 13f)
+            moveTo(4f, 9f); lineTo(15f, 9f)
+            arcTo(5f, 5f, 0f, isMoreThanHalf = false, isPositiveArc = true, x1 = 15f, y1 = 19f)
+            lineTo(10f, 19f)
+        }
+    }
+
     /** A page with lines of text: save the app's logs (a temporary diagnostics key). */
     val Logs: ImageVector by lazy {
         stroked("Jam.Logs") {

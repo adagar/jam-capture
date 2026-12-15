@@ -196,7 +196,7 @@ fun Fader(
             verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(JamSpacing.s2),
         ) {
-            FaderStepKey(
+            StepKey(
                 icon = AppIcons.Minus,
                 contentDescription = "Decrease $spokenName",
                 enabled = enabled,
@@ -380,7 +380,7 @@ fun Fader(
                         )
                     },
             )
-            FaderStepKey(
+            StepKey(
                 icon = AppIcons.Add,
                 contentDescription = "Increase $spokenName",
                 enabled = enabled,
@@ -404,7 +404,7 @@ fun Fader(
  * count as a tap when it's released.
  */
 @Composable
-private fun FaderStepKey(
+internal fun StepKey(
     icon: ImageVector,
     contentDescription: String,
     enabled: Boolean,

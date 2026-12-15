@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.Text
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -33,6 +34,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -63,20 +65,24 @@ import io.github.adagar.jamcapture.analysis.SegmentationResult
 import io.github.adagar.jamcapture.analysis.Segmenter
 import io.github.adagar.jamcapture.analysis.SegmenterPrefs
 import io.github.adagar.jamcapture.analysis.SegmenterSettings
+import io.github.adagar.jamcapture.analysis.SliceEdits
 import io.github.adagar.jamcapture.analysis.featuresFileFor
 import io.github.adagar.jamcapture.data.AnalysisState
 import io.github.adagar.jamcapture.data.AppDatabase
 import io.github.adagar.jamcapture.data.Session
+import io.github.adagar.jamcapture.data.SliceStore
 import io.github.adagar.jamcapture.export.ClipExporter
 import io.github.adagar.jamcapture.export.NotEnoughSpaceException
 import io.github.adagar.jamcapture.export.clipFileName
 import io.github.adagar.jamcapture.export.cuttingLabel
 import io.github.adagar.jamcapture.ui.components.DotProgress
 import io.github.adagar.jamcapture.ui.components.Fader
+import io.github.adagar.jamcapture.ui.components.JamDialog
 import io.github.adagar.jamcapture.ui.components.JamKey
 import io.github.adagar.jamcapture.ui.components.JamToastState
 import io.github.adagar.jamcapture.ui.components.JamTopBar
 import io.github.adagar.jamcapture.ui.components.KeySize
+import io.github.adagar.jamcapture.ui.components.KeyStyle
 import io.github.adagar.jamcapture.ui.components.Lamp
 import io.github.adagar.jamcapture.ui.components.LampState
 import io.github.adagar.jamcapture.ui.components.LocalJamToast
@@ -113,6 +119,9 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private const val TAG = "SessionScreen"
+
+/** Undo steps kept in the slice editor. */
+private const val MAX_UNDO = 50
 
 /** How a failure report gives the error in one line (see failureReport). */
 private const val ERROR_LINE = "Error: "
@@ -243,9 +252,33 @@ private fun SessionContent(session: Session, number: Int, onBack: () -> Unit, mo
         frames != null -> frames.size * AnalysisConstants.FRAME_MS
         else -> 0L
     }
-    val result: SegmentationResult? = remember(frames, settings, totalMs) {
+    val suggested: SegmentationResult? = remember(frames, settings, totalMs) {
         frames?.let { Segmenter.segment(it, settings, totalMs) }
     }
+
+    // A session edited by hand keeps its own slices (SliceStore), whatever the faders say.
+    val sliceFlow = remember(session.id) { AppDatabase.get(context).sliceDao().observe(session.id) }
+    val storedRows by sliceFlow.collectAsStateWithLifecycle(initialValue = null)
+    val stored = remember(storedRows, totalMs) {
+        storedRows?.let { rows -> SliceEdits.normalize(rows.map { it.toSegment() }, totalMs) }
+    }
+    // This screen's own edits, shown at once while their saves are queued behind them.
+    var localSlices by remember(session.id) { mutableStateOf<List<Segment>?>(null) }
+    // After USE SUGGESTIONS, until the database says the session isn't edited any more.
+    var droppingEdits by remember(session.id) { mutableStateOf(false) }
+    LaunchedEffect(session.editedByHand) { if (!session.editedByHand) droppingEdits = false }
+    val edited = localSlices != null || (session.editedByHand && !droppingEdits)
+    val editedSlices = localSlices ?: stored
+    val result: SegmentationResult? = remember(suggested, edited, editedSlices) {
+        when {
+            suggested == null -> null
+            !edited -> suggested
+            editedSlices != null -> SegmentationResult(editedSlices, suggested.score)
+            else -> null // the stored slices are still loading
+        }
+    }
+    val takesFlow = remember(session.id) { AppDatabase.get(context).takeDao().observeForSession(session.id) }
+    val takes by takesFlow.collectAsStateWithLifecycle(initialValue = emptyList())
 
     // Playback runs freely through the whole recording (it doesn't stop at a song's end).
     val player = remember(session.audioPath) { ScrubPlayer(session.audioPath) }
@@ -349,6 +382,7 @@ private fun SessionContent(session: Session, number: Int, onBack: () -> Unit, mo
             onScrub = { player.scrubTo(it) },
             onScrubEnd = { player.scrubEnd(it) },
             onScrubCancel = { player.scrubCancel() },
+            onPause = { player.pause() },
         )
     }
 
@@ -395,6 +429,47 @@ private fun SessionContent(session: Session, number: Int, onBack: () -> Unit, mo
         }
     }
 
+    // The slice editor, over this screen; undo covers this visit to it.
+    var editing by rememberSaveable(session.id) { mutableStateOf(false) }
+    val undo = remember(session.id) { mutableStateListOf<List<Segment>>() }
+    BackHandler(enabled = editing) { editing = false }
+
+    fun openEditor(segment: Segment?) {
+        if (segment != null) {
+            // Select it: park the playhead at its start, or (with no playhead yet) remember it.
+            lastSegment = segment
+            if (player.hasPosition) player.pauseAt(segment.startMs)
+        }
+        undo.clear()
+        editing = true
+    }
+
+    fun applyEdit(slices: List<Segment>, select: Segment?) {
+        undo.add(segments)
+        if (undo.size > MAX_UNDO) undo.removeAt(0)
+        localSlices = slices
+        droppingEdits = false
+        lastSegment = select
+        SliceStore.saveLater(context, session.id, slices)
+    }
+
+    fun undoEdit() {
+        val previous = undo.removeLastOrNull() ?: return
+        localSlices = previous
+        droppingEdits = false
+        lastSegment = matchSegment(previous, lastSegment)
+        SliceStore.saveLater(context, session.id, previous)
+        toast.show("UNDONE")
+    }
+
+    fun useSuggestions() {
+        undo.clear()
+        localSlices = null
+        droppingEdits = true
+        SliceStore.useSuggestionsLater(context, session.id)
+        toast.show("BACK TO SUGGESTED SONGS")
+    }
+
     val phase: SessionPhase = when {
         state == AnalysisState.RUNNING -> SessionPhase.Analyzing(progress)
         state == AnalysisState.FAILED -> SessionPhase.Failed(
@@ -409,10 +484,38 @@ private fun SessionContent(session: Session, number: Int, onBack: () -> Unit, mo
         else -> SessionPhase.Done(result)
     }
 
+    val editorResult = (phase as? SessionPhase.Done)?.result
+    if (editing && editorResult != null) {
+        val selected = underPlayhead ?: matchSegment(segments, lastSegment)
+        SliceEditor(
+            title = "${sessionTitle(number)} · EDIT",
+            subtitle = dateFormat.format(Date(session.startedAt)),
+            audioPath = session.audioPath,
+            totalMs = totalMs,
+            slices = segments,
+            score = editorResult.score,
+            selected = selected,
+            playback = playback,
+            actions = actions,
+            canUndo = undo.isNotEmpty(),
+            isTake = { s -> takes.any { it.startMs == s.startMs && it.endMs == s.endMs } },
+            onEdit = { slices, select -> applyEdit(slices, select) },
+            onUndo = { undoEdit() },
+            onUseSuggestions = { useSuggestions() },
+            onBack = { editing = false },
+            modifier = modifier,
+        )
+        return
+    }
+
     SessionBody(
         title = sessionTitle(number),
         subtitle = dateFormat.format(Date(session.startedAt)),
         phase = phase,
+        edited = edited,
+        onEditSongs = { openEditor(null) },
+        onEditSlice = { openEditor(it) },
+        onUseSuggestions = { useSuggestions() },
         totalMs = totalMs,
         settings = settings,
         playback = playback,
@@ -438,7 +541,7 @@ private fun SessionContent(session: Session, number: Int, onBack: () -> Unit, mo
 
 /** The screen's frame: the top bar over a list that clears the navigation bar. */
 @Composable
-private fun SessionFrame(
+internal fun SessionFrame(
     title: String,
     subtitle: String?,
     onBack: () -> Unit,
@@ -498,11 +601,16 @@ private fun SessionBody(
     cutting: Boolean = false,
     onShareSegment: (Segment, Int) -> Unit = { _, _ -> },
     onSaveLogs: () -> Unit = {},
+    edited: Boolean = false,
+    onEditSongs: () -> Unit = {},
+    onEditSlice: (Segment) -> Unit = {},
+    onUseSuggestions: () -> Unit = {},
 ) {
     val colors = JamTheme.colors
     val type = JamTheme.type
     val toast = LocalJamToast.current
     var bitsExpanded by rememberSaveable { mutableStateOf(false) }
+    var confirmSuggestions by remember { mutableStateOf(false) }
 
     SessionFrame(
         title = title,
@@ -511,6 +619,15 @@ private fun SessionBody(
         modifier = modifier,
         actions = {
             // Legends are in the content descriptions, and shown as a toast on long press.
+            JamKey(
+                onClick = onEditSongs,
+                icon = AppIcons.Edit,
+                contentDescription = "Edit songs",
+                size = KeySize.S,
+                enabled = phase is SessionPhase.Done,
+                onLongClick = { toast.show("EDIT SONGS") },
+                onLongClickLabel = "Show name",
+            )
             JamKey(
                 onClick = onReanalyze,
                 icon = AppIcons.Reanalyze,
@@ -618,6 +735,10 @@ private fun SessionBody(
 
             is SessionPhase.Done -> doneItems(
                 result = phase.result,
+                edited = edited,
+                onEditSongs = onEditSongs,
+                onEditSlice = onEditSlice,
+                onUseSuggestions = { confirmSuggestions = true },
                 totalMs = totalMs,
                 settings = settings,
                 playback = playback,
@@ -631,6 +752,19 @@ private fun SessionBody(
                 onResetSettings = onResetSettings,
             )
         }
+    }
+
+    if (confirmSuggestions) {
+        JamDialog(
+            title = "USE SUGGESTIONS?",
+            body = "$title goes back to the suggested songs. Saved takes are kept.",
+            confirmLabel = "Use suggestions",
+            onConfirm = {
+                confirmSuggestions = false
+                onUseSuggestions()
+            },
+            onDismiss = { confirmSuggestions = false },
+        )
     }
 }
 
@@ -691,6 +825,10 @@ private fun FailedStatus(
 /** The finished analysis: timeline, song pads, short bits and the sensitivity faders. */
 private fun LazyListScope.doneItems(
     result: SegmentationResult,
+    edited: Boolean,
+    onEditSongs: () -> Unit,
+    onEditSlice: (Segment) -> Unit,
+    onUseSuggestions: () -> Unit,
     totalMs: Long,
     settings: SegmenterSettings,
     playback: PlaybackView,
@@ -753,6 +891,7 @@ private fun LazyListScope.doneItems(
                     number = index + 1,
                     segment = song,
                     onClick = { actions.onPad(song) },
+                    onLongClick = { onEditSlice(song) },
                     playing = songPlaying,
                     progress = { if (songPlaying) fractionOf(song) else 0f },
                     modifier = padModifier,
@@ -813,6 +952,7 @@ private fun LazyListScope.doneItems(
                         number = index + 1,
                         segment = bit,
                         onClick = { actions.onPad(bit) },
+                        onLongClick = { onEditSlice(bit) },
                         slot = null,
                         playing = bitPlaying,
                         progress = { if (bitPlaying) fractionOf(bit) else 0f },
@@ -824,14 +964,56 @@ private fun LazyListScope.doneItems(
         }
     }
 
-    item("sensitivity") {
-        SensitivityPanel(
-            settings = settings,
-            onChange = onSettingsChange,
-            onChangeFinished = onSettingsChangeFinished,
-            onReset = onResetSettings,
-            modifier = Modifier.padding(top = JamSpacing.s6),
-        )
+    if (edited) {
+        item("edited") {
+            EditedPanel(
+                onEditSongs = onEditSongs,
+                onUseSuggestions = onUseSuggestions,
+                modifier = Modifier.padding(top = JamSpacing.s6),
+            )
+        }
+    } else {
+        item("sensitivity") {
+            SensitivityPanel(
+                settings = settings,
+                onChange = onSettingsChange,
+                onChangeFinished = onSettingsChangeFinished,
+                onReset = onResetSettings,
+                modifier = Modifier.padding(top = JamSpacing.s6),
+            )
+        }
+    }
+}
+
+/** In place of the faders on a session edited by hand (DESIGN.md, Slice editor). */
+@Composable
+private fun EditedPanel(onEditSongs: () -> Unit, onUseSuggestions: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = JamTheme.colors
+    val type = JamTheme.type
+    Column(
+        modifier
+            .fillMaxWidth()
+            .rule(colors.rule, top = true)
+            .padding(top = JamSpacing.s4),
+        verticalArrangement = Arrangement.spacedBy(JamSpacing.s2),
+    ) {
+        Text("EDITED BY HAND", style = type.label, color = colors.ink, modifier = Modifier.semantics { heading() })
+        Text("The faders only change suggested songs.", style = type.body, color = colors.ink)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = JamSpacing.s2),
+            horizontalArrangement = Arrangement.spacedBy(JamSpacing.s2),
+        ) {
+            JamKey(onClick = onEditSongs, label = "EDIT SONGS", size = KeySize.Wide, modifier = Modifier.weight(1f))
+            JamKey(
+                onClick = onUseSuggestions,
+                label = "USE SUGGESTIONS",
+                size = KeySize.Wide,
+                style = KeyStyle.Danger,
+                modifier = Modifier.weight(1f),
+            )
+        }
     }
 }
 
@@ -1059,7 +1241,7 @@ private const val PlaybackPollMs = 50L
  * [positionMs] is one remembered lambda.
  */
 @Immutable
-private data class PlaybackView(
+internal data class PlaybackView(
     /**
      * Reads the playhead in the recording, playing or paused; null before anything was played.
      * It reads the player's state, so call it while drawing or in a small leaf composable: only
@@ -1078,7 +1260,7 @@ private data class PlaybackView(
 
 /** What the session body's playback controls do. Remembered, so it's the same object on every pass. */
 @Immutable
-private class PlaybackActions(
+internal class PlaybackActions(
     /** A song or short-bit pad: pause if it's playing there, else play it from its start. */
     val onPad: (Segment) -> Unit,
     /** The detail strip's key: pause if it's playing there, resume from a paused playhead inside it, else play from its start. */
@@ -1091,6 +1273,8 @@ private class PlaybackActions(
     val onScrubEnd: (Long) -> Unit,
     /** The drag was cancelled: leave scrub mode paused where the finger was. */
     val onScrubCancel: () -> Unit,
+    /** Pause, keeping the playhead where it is. */
+    val onPause: () -> Unit = {},
 )
 
 // endregion
