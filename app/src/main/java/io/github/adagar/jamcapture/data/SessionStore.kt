@@ -2,6 +2,7 @@ package io.github.adagar.jamcapture.data
 
 import android.content.Context
 import android.util.Log
+import androidx.room.withTransaction
 import io.github.adagar.jamcapture.analysis.AnalysisScheduler
 import io.github.adagar.jamcapture.analysis.featuresFileFor
 import io.github.adagar.jamcapture.recording.RecorderState
@@ -108,14 +109,20 @@ object SessionStore {
     }
 
     /**
-     * Deletes a session with its audio and features. For an imported session that's the app's copy;
-     * the original file it was imported from is never touched.
+     * Deletes a session with its audio, features and edited slices. For an imported session that's
+     * the app's copy; the original file it was imported from is never touched. Its takes are kept.
      */
     suspend fun delete(context: Context, session: Session) = withContext(Dispatchers.IO) {
         runCatching { AnalysisScheduler.cancel(context, session.id) }
             .onFailure { Log.w(TAG, "Couldn't cancel analysis of session ${session.id}", it) }
         File(session.audioPath).delete()
         featuresFileFor(session.audioPath).delete()
-        AppDatabase.get(context).sessionDao().delete(session)
+        val db = AppDatabase.get(context)
+        db.withTransaction {
+            db.sliceDao().clear(session.id)
+            // Takes have their own audio and outlive the session.
+            db.takeDao().detachSession(session.id)
+            db.sessionDao().delete(session)
+        }
     }
 }

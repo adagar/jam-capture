@@ -54,6 +54,9 @@ interface SessionDao {
     )
     suspend fun setFailed(id: Long, reason: String, detail: String?)
 
+    @Query("UPDATE sessions SET editedByHand = :edited WHERE id = :id")
+    suspend fun setEditedByHand(id: Long, edited: Boolean)
+
     @Insert
     suspend fun insert(session: Session): Long
 

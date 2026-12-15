@@ -1,5 +1,6 @@
 package io.github.adagar.jamcapture.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -20,6 +21,8 @@ data class Session(
     val analysisError: String? = null,
     /** The full failure report (versions, stage, stack trace, log), for sharing; null with [analysisError]. */
     val analysisErrorDetail: String? = null,
+    /** Its slices were edited in the slice editor: they're the rows in `slices`, not the suggestions. */
+    @ColumnInfo(defaultValue = "0") val editedByHand: Boolean = false,
 )
 
 object AnalysisState {
