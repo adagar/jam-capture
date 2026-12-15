@@ -85,12 +85,13 @@ Defaults: threshold 30%, min gap 10 s, min song length 1:15, padding 2 s. They'r
 
 ```
 Song    (id, name)
-Session (id, startedAt, durationMs, audioPath, analysisState)
-Marker  (id, sessionId, atMs)            ← milestone 5
-Take    (id, sessionId, songId?, startMs, endMs, clipPath?, rating, notes)
+Session (id, startedAt, durationMs, audioPath, analysisState, analysisError…)
+Slice   (id, sessionId, startMs, endMs, kind)        ← only for sessions edited by hand
+Marker  (id, sessionId, atMs)                         ← milestone 5
+Take    (id, sessionId?, songId, startMs, endMs, clipPath, createdAt, rating?, notes?)
 ```
 
-Suggestions aren't stored; they're recomputed from the per-frame numbers and the current settings. Saving a take cuts a standalone `.m4a` clip **without re-encoding** (`MediaExtractor` → `MediaMuxer`), so takes survive if you delete the hour-long recording to free space.
+Suggestions aren't stored; they're recomputed from the per-frame numbers and the current settings. A session gets `Slice` rows the first time it's edited in the slice editor (a copy of the suggestions at that moment, then edited); from then on its songs come from those rows and the faders don't move them. Each edit rewrites the session's slices in one transaction. The editing rules (min 1 s, no overlap, split, merge, add, delete) are pure functions in `analysis-core` (`SliceEdits`), tested on the JVM. A take keeps its own copy of its edges and its clip, and its `sessionId` is cleared if the session is deleted, so a take outlives both later edits and the recording. Saving a take cuts a standalone `.m4a` clip **without re-encoding** (`MediaExtractor` → `MediaMuxer`), so takes survive if you delete the hour-long recording to free space.
 
 ## Screens
 
@@ -109,7 +110,7 @@ Suggestions aren't stored; they're recomputed from the per-frame numbers and the
    - **Marker button:** tap it any time between songs: right after one ends, during the talking, or just before the next starts. Each tap saves the time right away, so markers survive a crash just like the audio. The button is also in the recording notification, so it works from the lock screen. The segmenter treats a marker as a hint that there's a boundary nearby. It never merges two sections across a marker. If a marker falls inside one long section (a segue, or talking over noodling), it splits that section at the lowest song-likeness point within ±20 s of the marker. Markers show on the session timeline.
    - **Input sensitivity knob:** turn it down so loud talking doesn't reach the red. It has to be real gain, applied to the samples before they're encoded and metered, not just a meter display setting: the red currently means a sample peak above −1 dBFS in the recorded 16-bit audio, so if talking gets there, the recording itself may be clipping. Digital gain can't repair samples that were already clipped, so first check whether capturing in `ENCODING_PCM_FLOAT` gives headroom above 0 dBFS on the Pixel 8 (the gain would then scale that back down before converting to 16-bit), and compare the `UNPROCESSED` and `MIC` sources. Save the setting per session so analysis can account for it.
    - **Smooth waveform:** replace the twitchy bar with a waveform of the last ~15 s that scrolls smoothly. Draw it from a short-window envelope (peak and RMS per ~20 ms), animate it at the display frame rate instead of jumping per audio buffer, and keep the yellow and red zones as guide lines. Clipped moments stay marked in red on the waveform after they scroll by.
-6. **Slice editor:** draggable edges on the timeline, split, merge, add and delete, saving takes as standalone clips. Built in the new style.
+6. **Slice editor:** a zoomed waveform around the selected edge to drag it on, split, merge, add and delete, undo, saving takes as standalone clips with a song name. Built in the new style ([DESIGN.md](DESIGN.md), Slice editor).
 7. **Song library + compare:** takes by song, A/B playback, notes and rating, sharing. Built in the new style.
 
 Later ideas: suggest a slice's song name by comparing key and tempo with earlier takes, tempo trends, backup to Google Drive.

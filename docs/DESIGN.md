@@ -149,9 +149,9 @@ Horizontal fader. Anatomy: row 1 has a number and name (`01 THRESHOLD`, `label`)
 - **Disabled:** cap and fill `inkMuted` 50%.
 Semantics: `progressBarRangeInfo` with steps, plus custom actions "Increase"/"Decrease"/"Reset".
 
-### Knob (`Knob`), slice editor only
+### Knob (`Knob`), milestone 5
 
-56dp circle, `surface`, 1.5dp `edge`, `ink` pointer line from the centre, 270° sweep with a dotted arc in `rule` and the swept part in `ink`. Used as the **jog knob** that nudges a selected edge: vertical drag or rotation, 0.1s per detent, with a haptic tick each detent. Label under it: `JOG`. Value shown in a readout beside it. Never the only way to set a value: the edge can also be dragged on the timeline.
+56dp circle, `surface`, 1.5dp `edge`, `ink` pointer line from the centre, 270° sweep with a dotted arc in `rule` and the swept part in `ink`. Used for the Record screen's **input sensitivity knob**: vertical drag or rotation, with a haptic tick each detent. Label under it, value in a readout beside it. Never the only way to set a value: it also has −/+ keys. (The slice editor nudges edges with −/+ keys instead of a jog knob.)
 
 ### Timeline (`SessionTimeline`)
 
@@ -361,29 +361,59 @@ Wireframes are 40 characters wide (one character ≈ 9dp). `[ ]` = key, `( )` = 
 - Re-analyze and share CSV move out of the overflow menu into the top bar (their labels are in the content descriptions and shown on long press).
 - Fader steps and ranges stay as in `SegmenterSettings` (threshold 5–90% step 1, gap 2–30s step 1, min song 0:20–5:00 step 5s, pad 0–10s step 0.5).
 
-### Slice editor (milestone 6, sketch)
+### Slice editor (milestone 6)
 
 ```
- [←] SESSION 07 · EDIT              [SAVE]
+ [←] SESSION 07 · EDIT                [↶]   <- undo
  ────────────────────────────────────────
- 0:10       0:12       0:14       0:16
- ┌──────────────────────────────────────┐
- │▁▃▅▇▇▇▇▆▇▇▇▇▇▇▇▇▅▇▇▇▇▇▆▇▇▇▇▃▁        │  <- zoomed waveform
- │ ┃◀━━━━━━━━━ SONG 02 ━━━━━━━━━━━▶┃    │  <- edge handles, 48dp
- └──────────────────────────────────────┘
- [overview strip: whole session, window box]
- START  12:04.2        END  16:51.0
- LENGTH          4:46.8                     <- readoutL
- [◀ EDGE]   ( JOG )   [EDGE ▶]               <- knob nudges selected edge
+ [timeline, 168dp: whole session, lanes]    <- tap/drag moves the playhead
+ SONG 02 · 12:04.2 – 16:51.0     [T]        <- selected slice, take tag
+ ┌ 12:00 ──── 12:04 ──── 12:08 ──── 12:12 ┐
+ │▁▃▅▇▇▇▇▆▇▇┃▇▇▇▇▇▅▇▇▇▇▇▆▇▇▇▇▃▁           │  <- zoom: waveform around the edge
+ │          ┃◀ grip                        │
+ └────────────────────────────────────────┘
+ [START] [END]   12:04.2   [−] [+]  [ZOOM 20 S]
+ [▶ EDGE]   [▶ SONG]                         <- hear the cut / play the slice
  [SPLIT] [MERGE] [ADD] [DELETE]
  ────────────────────────────────────────
- NAME   [ Velvet Morning          ▾ ]       <- autocomplete from songs
- [▶ PLAY]                    [SAVE AS TAKE]
+ NAME   [ Velvet Morning              ]
+        Velvet Morning · Vapour Trail        <- matching song names
+ [SAVE AS TAKE]
+ ────────────────────────────────────────
+ [USE SUGGESTIONS]                           <- drop the edits
 ```
 
-- Edge handles are 48dp-wide touch targets around a 2dp `ink` line, with a `signal` grip when selected.
-- Split at the playhead; merge the selected song with the next; add creates a 30s block at the playhead.
-- Saved slices get a solid `ink` outline in the lane and a small `T` tag.
+**Getting there.** A finished session's top bar gets an **edit key** (scissors glyph, "Edit songs"). Long-pressing a song pad (or short-bit pad) also opens the editor with that slice selected.
+
+**What's edited.** The editor works on the session's **slices**: songs and short bits, as on the session screen. The first change copies the current suggestions (at the current fader settings) into the session; from then on the session is **edited by hand** and keeps those slices, whatever the faders say. Every change is saved at once (no save key); the undo key steps back through this visit's changes (up to 50). `USE SUGGESTIONS` (with a dialog: "SESSION 07 goes back to the suggested songs. Saved takes are kept.") drops the edits.
+
+**Selection.** The selected slice is the one under the playhead, else the last one the playhead was in, as on the session screen. The timeline outlines it. The strip under the timeline names it (`SONG 02` or `BIT 03`) with its start and end to a tenth of a second, and a `T` tag (2dp `ink` outline, `label`) if a take was saved with exactly those edges.
+
+**Timeline.** As on the session screen (§3), 168dp tall, without the threshold line: tap plays from there, drag scrubs, and the playhead selects the slice it's in.
+
+**Zoom.** A 120dp `sunken` strip with a 16dp ruler (times in the recording, `M:SS`), showing a **waveform** (peak per column in `ink`, RMS in `inkMuted`) of a window centred on the **selected edge** (the start or end of the selected slice). Window: 20 s by default; the `ZOOM` key cycles 5 s, 20 s, 1 min. Slices in the window are tinted in their colour (18%) with their edges as 2dp `ink` lines; the selected edge has a 12x32dp `signal` grip at the bottom, and a 48dp-wide touch target around it.
+- **Drag the selected edge** sideways to move it; it follows the finger at the zoom's scale and the readout follows. A `CLOCK_TICK` per 0.1 s. Letting go saves.
+- **Tap** elsewhere plays from there. **Drag** elsewhere scrubs, as on the timeline.
+- Loading the waveform shows the empty bed with `DotProgress`; if the audio can't be read there, the bed says `NO WAVEFORM` and the edge can still be moved with the keys.
+
+**Edge keys.** `START` and `END` pick the edge (`Signal` style when picked; the zoom recentres on it). The readout shows its time (`readoutM`, `12:04.2`). `[−]` and `[+]` nudge it by 0.1 s, repeating on hold after 400 ms like the fader keys.
+
+**Rules for edges.** A slice is at least 1 s long; slices never overlap, but may touch. An edge can't pass its neighbour's edge or the ends of the recording; it stops there (with a `REJECT` haptic once).
+
+**Play keys.** `▶ EDGE` plays from 3 s before the selected edge, so you hear the cut. `▶ SONG` (or `▶ BIT`) plays the slice from its start. Both play on through the recording, as everywhere.
+
+**Operations.** Each is one undo step and says what it did as a toast.
+- `SPLIT` splits the slice under the playhead at the playhead (`SPLIT SONG 02`). Both parts keep the slice's kind; needs 1 s each side.
+- `MERGE` joins the selected slice with the next one, including the gap between them, into a song (`MERGED SONGS 02 + 03`).
+- `ADD`: with the playhead in a short bit, makes it a song (`BIT 03 IS NOW A SONG`). With it in a gap, adds a song of 30 s from the playhead, shortened to fit the gap (`ADDED SONG 04`).
+- `DELETE` removes the selected slice; its time becomes a gap (`DELETED SONG 02`).
+Keys that can't apply are disabled (e.g. `SPLIT` with the playhead in a gap, `MERGE` on the last slice).
+
+**Saving a take.** `NAME` is a text field (Plex Mono, `body`) with up to four matching song names under it as plain text keys; tapping one fills the field. `SAVE AS TAKE` cuts the selected song to its own audio file (as sharing does, §4), saves it as a take of that song (a new song if the name is new; "Untitled" if empty) and shows `SAVED TAKE 03 OF VELVET MORNING`. Short bits can be saved as takes too.
+
+**Edited sessions on the session screen.** Pads and timeline show the edited slices. In place of the faders: `EDITED BY HAND` (`label`), "The faders only change suggested songs.", and `[EDIT SONGS]` `[USE SUGGESTIONS]`.
+
+TalkBack: the zoom strip is one node, "Start of song 2 at 12 minutes 4.2 seconds", adjustable in 0.1 s steps (the same as `[−]`/`[+]`).
 
 ### Song library (milestone 7, sketch)
 
@@ -412,7 +442,7 @@ Wireframes are 40 characters wide (one character ≈ 9dp). `[ ]` = key, `( )` = 
 
 **Motion.** Mechanical and short: keys drop in 50ms and spring back in 80ms; lamps snap on/off (no fades); meter segments update at the meter's rate with no smoothing beyond the peak fall-off; screen changes are an instant cut or a 120ms horizontal slide. With "Remove animations" on (`Settings.Global.ANIMATOR_DURATION_SCALE == 0`), blinking lamps go steady and slides become cuts.
 
-**Haptics.** `KEYBOARD_TAP` on every key press; `CLOCK_TICK` per fader or jog step, and each time a scrub on the timeline crosses a song or short-bit edge; `CONFIRM` when recording starts and when a take is saved; `REJECT` when an action fails. Use `View.performHapticFeedback` so the system haptics setting is respected.
+**Haptics.** `KEYBOARD_TAP` on every key press; `CLOCK_TICK` per fader step and per 0.1 s an edge moves in the slice editor, and each time a scrub on the timeline crosses a song or short-bit edge; `CONFIRM` when recording starts and when a take is saved; `REJECT` when an action fails. Use `View.performHapticFeedback` so the system haptics setting is respected.
 
 **Voice.**
 - Legends: one or two words, uppercase, verbs for actions (`STOP`, `SPLIT`, `SAVE AS TAKE`), nouns for places (`SESSIONS`).
@@ -466,7 +496,7 @@ enum class ThemeMode { DARK, LIGHT, SYSTEM }   // saved in SharedPreferences, de
 4. Sessions list: `JamRow` variant, status chip, theme key and the tape-reel pictogram.
 5. Session screen: `SessionTimeline` restyle with song slots, `PadGrid`/`SongPad` and the detail strip, `DotProgress`, then `Fader` replacing the sliders.
 6. Notification icon, launcher icon check, haptics pass, TalkBack pass, font-scale and reduced-motion checks, screenshots for the README.
-`Knob` and the slice editor layout are built in milestone 6 on top of these. Milestone 5 (a better recording view, see ARCHITECTURE.md) reuses them: the input sensitivity knob is a `Knob`, and the marker button is a `JamKey`.
+The slice editor (milestone 6) is built on top of these. Milestone 5 (a better recording view, see ARCHITECTURE.md) reuses them: the input sensitivity knob is a `Knob`, and the marker button is a `JamKey`.
 
 ## 7. Decisions and the second reference
 
