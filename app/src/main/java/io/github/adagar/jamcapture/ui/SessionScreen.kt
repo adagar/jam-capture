@@ -443,6 +443,9 @@ private fun SessionContent(session: Session, number: Int, onBack: () -> Unit, mo
             // Select it: park the playhead at its start, or (with no playhead yet) remember it.
             lastSegment = segment
             if (player.hasPosition) player.pauseAt(segment.startMs)
+        } else if (underPlayhead == null && matchSegment(segments, lastSegment) == null) {
+            // Nothing played yet: start on song 01, as the session screen's detail strip does.
+            lastSegment = segments.firstOrNull { it.kind == SegmentKind.SONG } ?: segments.firstOrNull()
         }
         undo.clear()
         editing = true
