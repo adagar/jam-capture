@@ -159,6 +159,20 @@ class AudioDecoder private constructor(
     }
 
     /**
+     * Jumps to the sync sample at or before [timeUs] and starts decoding again from there. Chunks
+     * after a seek start before [timeUs] (by up to one compressed frame for AAC, more for some
+     * formats), so use their times rather than assuming they start at [timeUs].
+     */
+    fun seekTo(timeUs: Long) {
+        check(!released) { "Decoder is closed" }
+        extractor.seekTo(timeUs.coerceAtLeast(0L), MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+        codec.flush()
+        inputDone = false
+        outputDone = false
+        idlePollsAfterInput = 0
+    }
+
+    /**
      * Decodes the whole stream, calling [onChunk] for each chunk of mono PCM (see [step]).
      * Stops early, without error, when [isCancelled] returns true; it's checked every iteration.
      */
