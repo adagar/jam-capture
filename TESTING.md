@@ -4,6 +4,39 @@ Each build of `main` is published as a GitHub release, and its notes include the
 
 App Info on the phone shows the build as `0.1.<build number>`.
 
+## Milestone 6: editing songs
+
+### Getting to the editor
+- A finished session has a new **scissors key** at the top ("Edit songs" on long press). It opens `SESSION 07 · EDIT`.
+- **Long-press a song pad** (or a short-bit pad) to open the editor with that song picked.
+- Back (the arrow, or the phone's back) returns to the session.
+
+### Picking a song and an edge
+- The song you're working on is the one the **playhead** is in: tap or drag the timeline to move to another one. Its name and its start and end, to a tenth of a second, are under the timeline.
+- **START** and **END** pick which edge you're moving. The strip under the name zooms in on that edge and shows the **waveform**, so you can see where the playing starts and stops. **ZOOM** switches between 5 seconds, 20 seconds and 1 minute.
+- **Drag the orange grip** on the edge to move it; you feel a tick every tenth of a second, and a buzz if it runs into the next song or the end of the recording. **−** and **+** move it a tenth at a time (hold to keep going).
+- **PLAY EDGE** plays from 3 seconds before the edge so you hear the cut; **PLAY SONG** plays it from its start; **PAUSE** stops.
+
+### Changing the songs
+- **SPLIT** cuts the song the playhead is in, at the playhead: good for two songs played straight into each other.
+- **MERGE** joins the picked song with the next one.
+- **ADD**: with the playhead in a short bit, makes it a song; in talking or quiet, adds a 30-second song there that you can then stretch.
+- **DELETE** removes the picked song.
+- The **undo key** at the top steps back, one change at a time.
+- Every change is **saved straight away**. Back on the session, the pads show your edits, and the faders are replaced by `EDITED BY HAND` with **EDIT SONGS** and **USE SUGGESTIONS** (which throws the edits away, after asking).
+
+### Saving a take
+- Under the edit keys: type the song's **NAME** (names you've used before appear under it as you type; tap one to use it), then **SAVE AS TAKE**. It says `SAVED TAKE 01 OF VELVET MORNING`.
+- A song saved with exactly those edges shows a small **T** next to its times.
+- The take is its own audio file in the app (about 1 MB a minute), so it stays even if you delete the session. There's nowhere to see takes yet: that's the next milestone (the SONGS tab).
+
+### Worth checking
+- Move an edge, leave the session, open it again: the edge is where you left it.
+- Edit, then press **USE SUGGESTIONS**: the songs go back to the faders' suggestions, and moving the faders changes them again.
+- The waveform appears within a second when you pick an edge, also on an imported session; dragging the grip doesn't scroll the screen.
+- Split a song, undo: it's one song again.
+- Saving a take of an hour-long session's song is quick (it isn't re-compressed).
+
 ## When finding songs fails
 
 - A session that couldn't be analyzed now says **why** under `COULDN'T ANALYZE`, for example `Reading the recording failed at 41:20 of 58:03. The file may be damaged from there on.`, with the error itself in small grey text under it.

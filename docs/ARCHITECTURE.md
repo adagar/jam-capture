@@ -64,7 +64,11 @@ The session screen's detail strip has a share key for the selected song or short
 3. **Anything else** (WAV, FLAC, MP3, Ogg…) is decoded, trimmed to the sample, and re-encoded as AAC-LC at 128 kbps per channel. It keeps the source's rate when the encoder takes it, and otherwise is resampled to 48 kHz with the analysis `Resampler`. Stereo stays stereo; more channels are mixed to mono. PCM at any bit depth is read with `Pcm16Reader`, which `AudioDecoder` uses too.
 4. It's written as a `.part` file and renamed when complete. It runs on `Dispatchers.IO` in the screen's coroutine scope, so leaving the screen cancels it and deletes the partial file.
 
-Milestone 6's takes will reuse `ClipCutter` to save standalone clips.
+Saving a take (`TakeStore`) reuses `ClipCutter` to cut the slice into `files/takes/take-<createdAt>.m4a`, next to the recordings, and files it under a song (`Song`, names unique ignoring case).
+
+## Slice editor
+
+The editor (`SliceEditor`, opened over the session screen, sharing its player) works on the session's current slices. Each change is a pure function from `SliceEdits`; the screen shows the result at once, keeps the previous slices for undo (50 steps, this visit only), and queues the write with `SliceStore`, which runs writes one at a time in an app-wide scope so they land in order even if the screen closes. The zoom's waveform is decoded on demand for its window only (`WaveformLoader`: seek, then decode about 5 s to 1 min), so nothing extra is stored and it works for every session, imported ones included.
 
 ## Segmenter
 
@@ -110,7 +114,7 @@ Suggestions aren't stored; they're recomputed from the per-frame numbers and the
    - **Marker button:** tap it any time between songs: right after one ends, during the talking, or just before the next starts. Each tap saves the time right away, so markers survive a crash just like the audio. The button is also in the recording notification, so it works from the lock screen. The segmenter treats a marker as a hint that there's a boundary nearby. It never merges two sections across a marker. If a marker falls inside one long section (a segue, or talking over noodling), it splits that section at the lowest song-likeness point within ±20 s of the marker. Markers show on the session timeline.
    - **Input sensitivity knob:** turn it down so loud talking doesn't reach the red. It has to be real gain, applied to the samples before they're encoded and metered, not just a meter display setting: the red currently means a sample peak above −1 dBFS in the recorded 16-bit audio, so if talking gets there, the recording itself may be clipping. Digital gain can't repair samples that were already clipped, so first check whether capturing in `ENCODING_PCM_FLOAT` gives headroom above 0 dBFS on the Pixel 8 (the gain would then scale that back down before converting to 16-bit), and compare the `UNPROCESSED` and `MIC` sources. Save the setting per session so analysis can account for it.
    - **Smooth waveform:** replace the twitchy bar with a waveform of the last ~15 s that scrolls smoothly. Draw it from a short-window envelope (peak and RMS per ~20 ms), animate it at the display frame rate instead of jumping per audio buffer, and keep the yellow and red zones as guide lines. Clipped moments stay marked in red on the waveform after they scroll by.
-6. **Slice editor:** a zoomed waveform around the selected edge to drag it on, split, merge, add and delete, undo, saving takes as standalone clips with a song name. Built in the new style ([DESIGN.md](DESIGN.md), Slice editor).
+6. ✅ **Slice editor:** a zoomed waveform around the selected edge to drag it on, split, merge, add and delete, undo, saving takes as standalone clips with a song name. Built in the new style ([DESIGN.md](DESIGN.md), Slice editor).
 7. **Song library + compare:** takes by song, A/B playback, notes and rating, sharing. Built in the new style.
 
 Later ideas: suggest a slice's song name by comparing key and tempo with earlier takes, tempo trends, backup to Google Drive.

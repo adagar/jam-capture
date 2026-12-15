@@ -2,6 +2,11 @@ package io.github.adagar.jamcapture.ui
 
 import android.util.Log
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,15 +28,19 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import io.github.adagar.jamcapture.analysis.Segment
 import io.github.adagar.jamcapture.analysis.SegmentKind
 import io.github.adagar.jamcapture.analysis.SliceEdits
 import io.github.adagar.jamcapture.analysis.SliceEdits.Edge
 import io.github.adagar.jamcapture.analysis.WaveformLoader
+import io.github.adagar.jamcapture.data.TakeStore
 import io.github.adagar.jamcapture.ui.components.EdgeZoom
 import io.github.adagar.jamcapture.ui.components.JamDialog
 import io.github.adagar.jamcapture.ui.components.JamKey
@@ -542,3 +551,97 @@ private fun Operations(
 
 private fun zoomLegend(spanMs: Long): String =
     if (spanMs >= 60_000) "${spanMs / 60_000} MIN" else "${spanMs / 1000} S"
+
+/** Up to this many matching song names are offered under the name field. */
+private const val MAX_NAME_SUGGESTIONS = 4
+
+/** The song names offered for [typed]: those containing it (ignoring case), not itself, starts first. */
+internal fun nameSuggestions(songNames: List<String>, typed: String): List<String> {
+    val query = typed.trim()
+    if (query.isEmpty()) return emptyList()
+    return songNames
+        .filter { it.contains(query, ignoreCase = true) && !it.equals(query, ignoreCase = true) }
+        .sortedWith(compareBy({ !it.startsWith(query, ignoreCase = true) }, { it.lowercase(Locale.ROOT) }))
+        .take(MAX_NAME_SUGGESTIONS)
+}
+
+/**
+ * NAME and SAVE AS TAKE for the selected slice ([label], e.g. `SONG 02`). The name starts empty
+ * for each slice; [songNames] are the songs saved so far, offered as the name is typed.
+ */
+@Composable
+internal fun TakePanel(
+    label: String,
+    sliceKey: Any,
+    songNames: List<String>,
+    saving: Boolean,
+    onSave: (name: String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = JamTheme.colors
+    val type = JamTheme.type
+    var name by rememberSaveable(sliceKey) { mutableStateOf("") }
+    val suggestions = remember(songNames, name) { nameSuggestions(songNames, name) }
+    Column(
+        modifier
+            .fillMaxWidth()
+            .padding(top = JamSpacing.s6)
+            .rule(colors.rule, top = true)
+            .padding(top = JamSpacing.s4),
+        verticalArrangement = Arrangement.spacedBy(JamSpacing.s2),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(JamSpacing.s3)) {
+            Text("NAME", style = type.label, color = colors.ink)
+            BasicTextField(
+                value = name,
+                onValueChange = { name = it.take(80) },
+                singleLine = true,
+                textStyle = type.body.copy(color = colors.ink),
+                cursorBrush = SolidColor(colors.signal),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
+                modifier = Modifier
+                    .weight(1f)
+                    .border(JamSpacing.edgeStroke, colors.edge)
+                    .padding(horizontal = JamSpacing.s3, vertical = JamSpacing.s3)
+                    .semantics { contentDescription = "Song name for $label" },
+                decorationBox = { field ->
+                    if (name.isEmpty()) Text(TakeStore.UNTITLED, style = type.body, color = colors.inkMuted)
+                    field()
+                },
+            )
+        }
+        if (suggestions.isNotEmpty()) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(JamSpacing.s2),
+            ) {
+                for (suggestion in suggestions) {
+                    Text(
+                        suggestion,
+                        style = type.caption,
+                        color = colors.ink,
+                        modifier = Modifier
+                            .clickable(onClickLabel = "Use this name") { name = suggestion }
+                            .border(JamSpacing.edgeStroke, colors.rule)
+                            .padding(horizontal = JamSpacing.s3, vertical = JamSpacing.s3),
+                    )
+                }
+            }
+        }
+        JamKey(
+            onClick = { onSave(name) },
+            label = if (saving) "SAVING…" else "SAVE AS TAKE",
+            size = KeySize.Wide,
+            style = KeyStyle.Signal,
+            enabled = !saving,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text(
+            "Saves $label as its own audio file, a take of that song.",
+            style = type.caption,
+            color = colors.inkMuted,
+        )
+    }
+}

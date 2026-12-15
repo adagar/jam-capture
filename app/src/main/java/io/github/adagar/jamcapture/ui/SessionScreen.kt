@@ -71,6 +71,7 @@ import io.github.adagar.jamcapture.data.AnalysisState
 import io.github.adagar.jamcapture.data.AppDatabase
 import io.github.adagar.jamcapture.data.Session
 import io.github.adagar.jamcapture.data.SliceStore
+import io.github.adagar.jamcapture.data.TakeStore
 import io.github.adagar.jamcapture.export.ClipExporter
 import io.github.adagar.jamcapture.export.NotEnoughSpaceException
 import io.github.adagar.jamcapture.export.clipFileName
@@ -279,6 +280,9 @@ private fun SessionContent(session: Session, number: Int, onBack: () -> Unit, mo
     }
     val takesFlow = remember(session.id) { AppDatabase.get(context).takeDao().observeForSession(session.id) }
     val takes by takesFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val songsFlow = remember { AppDatabase.get(context).songDao().observeAll() }
+    val songs by songsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val songNames = remember(songs) { songs.map { it.name } }
 
     // Playback runs freely through the whole recording (it doesn't stop at a song's end).
     val player = remember(session.audioPath) { ScrubPlayer(session.audioPath) }
@@ -462,6 +466,34 @@ private fun SessionContent(session: Session, number: Int, onBack: () -> Unit, mo
         toast.show("UNDONE")
     }
 
+    // A take being cut and saved; one at a time.
+    var savingTake by remember(session.id) { mutableStateOf(false) }
+
+    fun saveTake(segment: Segment, name: String) {
+        if (savingTake) return
+        savingTake = true
+        scope.launch {
+            try {
+                val saved = TakeStore.save(context, session, segment, name)
+                haptics.confirm()
+                toast.show(
+                    String.format(Locale.US, "SAVED TAKE %02d OF %s", saved.number, saved.song.name.uppercase(Locale.getDefault())),
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: NotEnoughSpaceException) {
+                haptics.reject()
+                toast.show("NOT ENOUGH SPACE")
+            } catch (e: Exception) {
+                Log.w(TAG, "Couldn't save a take of ${session.audioPath}", e)
+                haptics.reject()
+                toast.show("CAN'T SAVE THE TAKE")
+            } finally {
+                savingTake = false
+            }
+        }
+    }
+
     fun useSuggestions() {
         undo.clear()
         localSlices = null
@@ -504,6 +536,17 @@ private fun SessionContent(session: Session, number: Int, onBack: () -> Unit, mo
             onUseSuggestions = { useSuggestions() },
             onBack = { editing = false },
             modifier = modifier,
+            takeItems = { slice, label ->
+                item("take") {
+                    TakePanel(
+                        label = label,
+                        sliceKey = slice.startMs,
+                        songNames = songNames,
+                        saving = savingTake,
+                        onSave = { name -> saveTake(slice, name) },
+                    )
+                }
+            },
         )
         return
     }

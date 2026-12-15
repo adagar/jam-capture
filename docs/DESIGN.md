@@ -372,8 +372,9 @@ Wireframes are 40 characters wide (one character ≈ 9dp). `[ ]` = key, `( )` = 
  │▁▃▅▇▇▇▇▆▇▇┃▇▇▇▇▇▅▇▇▇▇▇▆▇▇▇▇▃▁           │  <- zoom: waveform around the edge
  │          ┃◀ grip                        │
  └────────────────────────────────────────┘
- [START] [END]   12:04.2   [−] [+]  [ZOOM 20 S]
- [▶ EDGE]   [▶ SONG]                         <- hear the cut / play the slice
+ [START] [END]                    12:04.2
+ [−] [+]                       [ZOOM 20 S]
+ [PLAY EDGE] [PLAY SONG] [PAUSE]             <- hear the cut / play the slice
  [SPLIT] [MERGE] [ADD] [DELETE]
  ────────────────────────────────────────
  NAME   [ Velvet Morning              ]
@@ -391,7 +392,7 @@ Wireframes are 40 characters wide (one character ≈ 9dp). `[ ]` = key, `( )` = 
 
 **Timeline.** As on the session screen (§3), 168dp tall, without the threshold line: tap plays from there, drag scrubs, and the playhead selects the slice it's in.
 
-**Zoom.** A 120dp `sunken` strip with a 16dp ruler (times in the recording, `M:SS`), showing a **waveform** (peak per column in `ink`, RMS in `inkMuted`) of a window centred on the **selected edge** (the start or end of the selected slice). Window: 20 s by default; the `ZOOM` key cycles 5 s, 20 s, 1 min. Slices in the window are tinted in their colour (18%) with their edges as 2dp `ink` lines; the selected edge has a 12x32dp `signal` grip at the bottom, and a 48dp-wide touch target around it.
+**Zoom.** A 120dp `sunken` strip with a 16dp ruler (times in the recording, `M:SS`), showing a **waveform** (peak per column in `inkMuted`, RMS in `ink` over it, mirrored about the middle) of a window centred on the **selected edge** (the start or end of the selected slice). Window: 20 s by default; the `ZOOM` key cycles 5 s, 20 s, 1 min. Slices in the window are tinted in their colour (18%) with their edges as 2dp `ink` lines; the selected edge has a 12x32dp `signal` grip at the bottom, and a 48dp-wide touch target around it.
 - **Drag the selected edge** sideways to move it; it follows the finger at the zoom's scale and the readout follows. A `CLOCK_TICK` per 0.1 s. Letting go saves.
 - **Tap** elsewhere plays from there. **Drag** elsewhere scrubs, as on the timeline.
 - Loading the waveform shows the empty bed with `DotProgress`; if the audio can't be read there, the bed says `NO WAVEFORM` and the edge can still be moved with the keys.
@@ -400,7 +401,7 @@ Wireframes are 40 characters wide (one character ≈ 9dp). `[ ]` = key, `( )` = 
 
 **Rules for edges.** A slice is at least 1 s long; slices never overlap, but may touch. An edge can't pass its neighbour's edge or the ends of the recording; it stops there (with a `REJECT` haptic once).
 
-**Play keys.** `▶ EDGE` plays from 3 s before the selected edge, so you hear the cut. `▶ SONG` (or `▶ BIT`) plays the slice from its start. Both play on through the recording, as everywhere.
+**Play keys.** `PLAY EDGE` plays from 3 s before the selected edge, so you hear the cut. `PLAY SONG` (or `PLAY BIT`) plays the slice from its start. Both play on through the recording, as everywhere; `PAUSE` stops it.
 
 **Operations.** Each is one undo step and says what it did as a toast.
 - `SPLIT` splits the slice under the playhead at the playhead (`SPLIT SONG 02`). Both parts keep the slice's kind; needs 1 s each side.
@@ -409,7 +410,7 @@ Wireframes are 40 characters wide (one character ≈ 9dp). `[ ]` = key, `( )` = 
 - `DELETE` removes the selected slice; its time becomes a gap (`DELETED SONG 02`).
 Keys that can't apply are disabled (e.g. `SPLIT` with the playhead in a gap, `MERGE` on the last slice).
 
-**Saving a take.** `NAME` is a text field (Plex Mono, `body`) with up to four matching song names under it as plain text keys; tapping one fills the field. `SAVE AS TAKE` cuts the selected song to its own audio file (as sharing does, §4), saves it as a take of that song (a new song if the name is new; "Untitled" if empty) and shows `SAVED TAKE 03 OF VELVET MORNING`. Short bits can be saved as takes too.
+**Saving a take.** `NAME` is a text field (Plex Mono, `body`, 1.5dp `edge` outline, placeholder `Untitled`) with up to four song names containing what's typed under it (those starting with it first), as outlined `caption` chips; tapping one fills the field. The field starts empty for each slice. `SAVE AS TAKE` cuts the selected song to its own audio file (as sharing does, §4), saves it as a take of that song (a new song if the name is new; "Untitled" if empty) and shows `SAVED TAKE 03 OF VELVET MORNING`. Short bits can be saved as takes too.
 
 **Edited sessions on the session screen.** Pads and timeline show the edited slices. In place of the faders: `EDITED BY HAND` (`label`), "The faders only change suggested songs.", and `[EDIT SONGS]` `[USE SUGGESTIONS]`.
 
