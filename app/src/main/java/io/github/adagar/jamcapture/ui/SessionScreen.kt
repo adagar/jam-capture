@@ -114,6 +114,9 @@ import kotlin.math.sin
 
 private const val TAG = "SessionScreen"
 
+/** How a failure report gives the error in one line (see failureReport). */
+private const val ERROR_LINE = "Error: "
+
 private sealed interface SessionLoad {
     data object Loading : SessionLoad
     data object Missing : SessionLoad
@@ -137,8 +140,11 @@ private sealed interface SessionPhase {
     /** Analysis running; [progress] is 0..100, or null before the first report. */
     data class Analyzing(val progress: Int?) : SessionPhase
 
-    /** Analysis failed. */
-    data object Failed : SessionPhase
+    /**
+     * Analysis failed. [reason] says why in plain words and [technical] gives the error in one line;
+     * both are null for failures from before the app kept them.
+     */
+    data class Failed(val reason: String?, val technical: String?) : SessionPhase
 
     /** Analysis finished but its results couldn't be read. */
     data object Unreadable : SessionPhase
@@ -391,7 +397,12 @@ private fun SessionContent(session: Session, number: Int, onBack: () -> Unit, mo
 
     val phase: SessionPhase = when {
         state == AnalysisState.RUNNING -> SessionPhase.Analyzing(progress)
-        state == AnalysisState.FAILED -> SessionPhase.Failed
+        state == AnalysisState.FAILED -> SessionPhase.Failed(
+            reason = session.analysisError,
+            technical = session.analysisErrorDetail?.lineSequence()
+                ?.firstOrNull { it.startsWith(ERROR_LINE) }
+                ?.removePrefix(ERROR_LINE),
+        )
         state != AnalysisState.DONE -> SessionPhase.Pending
         framesLoad is FramesLoad.Failed -> SessionPhase.Unreadable
         result == null -> SessionPhase.Loading
@@ -411,6 +422,7 @@ private fun SessionContent(session: Session, number: Int, onBack: () -> Unit, mo
         onBack = onBack,
         onReanalyze = { reanalyze() },
         onShare = { share() },
+        onSaveLogs = { scope.launch { saveAndShareLogs(context, toast) } },
         onShareSegment = { segment, number -> shareSegment(segment, number) },
         onSettingsChange = { transform -> settings = transform(settings) },
         onSettingsChangeFinished = { SegmenterPrefs.save(context, settings) },
@@ -485,6 +497,7 @@ private fun SessionBody(
     modifier: Modifier = Modifier,
     cutting: Boolean = false,
     onShareSegment: (Segment, Int) -> Unit = { _, _ -> },
+    onSaveLogs: () -> Unit = {},
 ) {
     val colors = JamTheme.colors
     val type = JamTheme.type
@@ -576,16 +589,29 @@ private fun SessionBody(
                 }
             }
 
-            SessionPhase.Failed, SessionPhase.Unreadable -> {
+            is SessionPhase.Failed -> {
                 item("timeline") { SessionTimeline(totalMs = totalMs) }
                 item("status") {
                     FailedStatus(
-                        detail = if (phase == SessionPhase.Failed) {
-                            "You can still play it from the Sessions list."
-                        } else {
-                            "Its results couldn't be read. Analyzing it again usually fixes this."
-                        },
+                        reason = phase.reason
+                            ?: "No reason was saved for this failure. Try again to find out why.",
+                        technical = phase.technical,
+                        note = "You can still play it from the Sessions list.",
                         onRetry = onReanalyze,
+                        onSaveLogs = onSaveLogs,
+                    )
+                }
+            }
+
+            SessionPhase.Unreadable -> {
+                item("timeline") { SessionTimeline(totalMs = totalMs) }
+                item("status") {
+                    FailedStatus(
+                        reason = "Its results couldn't be read. Analyzing it again usually fixes this.",
+                        technical = null,
+                        note = null,
+                        onRetry = onReanalyze,
+                        onSaveLogs = onSaveLogs,
                     )
                 }
             }
@@ -609,7 +635,13 @@ private fun SessionBody(
 }
 
 @Composable
-private fun FailedStatus(detail: String, onRetry: () -> Unit) {
+private fun FailedStatus(
+    reason: String,
+    technical: String?,
+    note: String?,
+    onRetry: () -> Unit,
+    onSaveLogs: () -> Unit,
+) {
     val colors = JamTheme.colors
     val type = JamTheme.type
     Column(
@@ -626,13 +658,33 @@ private fun FailedStatus(detail: String, onRetry: () -> Unit) {
             Lamp(LampState.Alert)
             Text("COULDN'T ANALYZE", style = type.title, color = colors.ink)
         }
-        Text(detail, style = type.body, color = colors.ink)
-        JamKey(
-            onClick = onRetry,
-            label = "TRY AGAIN",
-            size = KeySize.Wide,
-            modifier = Modifier.padding(top = JamSpacing.s2),
-        )
+        Text(reason, style = type.body, color = colors.ink)
+        if (technical != null) {
+            Text(technical, style = type.caption, color = colors.inkMuted)
+        }
+        if (note != null) {
+            Text(note, style = type.caption, color = colors.inkMuted)
+        }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = JamSpacing.s2),
+            horizontalArrangement = Arrangement.spacedBy(JamSpacing.s2),
+        ) {
+            JamKey(
+                onClick = onRetry,
+                label = "TRY AGAIN",
+                size = KeySize.Wide,
+                modifier = Modifier.weight(1f),
+            )
+            // Temporary diagnostics: the failure report and the app's logs, as a zip.
+            JamKey(
+                onClick = onSaveLogs,
+                label = "SAVE LOGS",
+                size = KeySize.Wide,
+                modifier = Modifier.weight(1f),
+            )
+        }
     }
 }
 
@@ -1217,7 +1269,14 @@ private fun SessionAnalyzingPreview() {
 @Preview(name = "Session, failed", widthDp = 360, heightDp = 640)
 @Composable
 private fun SessionFailedPreview() {
-    JamTheme(ThemeMode.DARK) { SessionBodyPreview(SessionPhase.Failed) }
+    JamTheme(ThemeMode.DARK) {
+        SessionBodyPreview(
+            SessionPhase.Failed(
+                reason = "Reading the recording failed at 41:20 of 58:03. The file may be damaged from there on.",
+                technical = "IllegalStateException: Decoder error ← CodecException: Error 0xfffffff4",
+            ),
+        )
+    }
 }
 
 @Preview(name = "Session, no songs", widthDp = 360, heightDp = 900)

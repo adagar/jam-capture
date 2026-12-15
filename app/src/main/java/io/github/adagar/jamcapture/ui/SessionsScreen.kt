@@ -206,6 +206,7 @@ fun SessionsScreen(
             }
         },
         onStopImport = { SessionImporter.stop() },
+        onSaveLogs = { scope.launch { saveAndShareLogs(context, toast) } },
         onOpen = { session ->
             if (player.playingId != null) player.stop()
             onOpenSession(session.id)
@@ -279,6 +280,7 @@ private fun SessionsContent(
     onCycleTheme: () -> Unit,
     onImport: () -> Unit,
     onStopImport: () -> Unit,
+    onSaveLogs: () -> Unit,
     onOpen: (Session) -> Unit,
     onPlay: (Session) -> Unit,
     onDelete: (Session, Int) -> Unit,
@@ -287,6 +289,7 @@ private fun SessionsContent(
 ) {
     val colors = JamTheme.colors
     val type = JamTheme.type
+    val toast = LocalJamToast.current
     val dateFormat = remember { SimpleDateFormat("EEE dd MMM · HH:mm", Locale.getDefault()) }
     // Session number = chronological rank, oldest is 1.
     val numbers = remember(sessions) {
@@ -314,6 +317,14 @@ private fun SessionsContent(
                 icon = AppIcons.Import,
                 contentDescription = "Import recordings",
                 enabled = importProgress == null,
+            )
+            // Temporary diagnostics: saves the app's logs for review.
+            JamKey(
+                onClick = onSaveLogs,
+                icon = AppIcons.Logs,
+                contentDescription = "Save logs",
+                onLongClick = { toast.show("SAVE LOGS") },
+                onLongClickLabel = "Show name",
             )
             JamKey(
                 onClick = onCycleTheme,
@@ -565,6 +576,7 @@ private fun SessionsListPreviewContent(importProgress: ImportProgress? = null) {
         onCycleTheme = {},
         onImport = {},
         onStopImport = {},
+        onSaveLogs = {},
         onOpen = {},
         onPlay = {},
         onDelete = { _, _ -> },
@@ -584,6 +596,7 @@ private fun EmptySessionsPreviewContent(mode: ThemeMode) {
         onCycleTheme = {},
         onImport = {},
         onStopImport = {},
+        onSaveLogs = {},
         onOpen = {},
         onPlay = {},
         onDelete = { _, _ -> },

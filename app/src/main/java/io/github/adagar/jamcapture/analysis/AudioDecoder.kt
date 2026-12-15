@@ -22,6 +22,8 @@ class AudioDecoder private constructor(
     private val extractor: MediaExtractor,
     private val codec: MediaCodec,
     trackFormat: MediaFormat,
+    /** The audio track's type, e.g. `audio/mp4a-latm`. */
+    val mime: String,
 ) : Closeable {
 
     companion object {
@@ -58,7 +60,7 @@ class AudioDecoder private constructor(
                 codec = decoder
                 decoder.configure(format, null, null, 0)
                 decoder.start()
-                return AudioDecoder(extractor, decoder, format)
+                return AudioDecoder(extractor, decoder, format, mime)
             } catch (e: Exception) {
                 codec?.let { c -> runCatching { c.release() } }
                 runCatching { extractor.release() }

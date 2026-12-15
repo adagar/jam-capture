@@ -7,6 +7,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.Process
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
@@ -29,6 +31,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.TimeUnit
 
 /**
  * Analyzes one session: decodes its audio, runs YAMNet on every 0.5 s frame and
@@ -50,6 +53,10 @@ class AnalysisWorker(
         private const val CHANNEL_ID = "analysis"
         private const val NOTIFICATION_ID_BASE = 1000
         private const val NOTIFY_EVERY_PERCENT = 5
+
+        /** How much of the app's recent log a failure report keeps. */
+        private const val LOG_LINES = 300
+        private const val MAX_LOG_CHARS = 24_000
 
         /** One analysis at a time in this process; each already uses two inference threads. */
         private val analysisLock = Mutex()
@@ -76,9 +83,11 @@ class AnalysisWorker(
 
     private suspend fun analyzeSession(dao: SessionDao, id: Long, inForeground: Boolean): Result {
         val session = dao.get(id) ?: return Result.success() // deleted; nothing to do
+        val trace = AnalysisTrace()
+        val started = System.currentTimeMillis()
         if (!File(session.audioPath).isFile) {
             Log.w(TAG, "Audio for session $id is missing: ${session.audioPath}")
-            dao.setAnalysisState(id, AnalysisState.FAILED)
+            recordFailure(dao, session, null, trace, started, inForeground)
             return Result.failure()
         }
 
@@ -86,8 +95,7 @@ class AnalysisWorker(
             dao.setAnalysisState(id, AnalysisState.RUNNING)
             setProgress(workDataOf(KEY_PROGRESS to 0))
             if (inForeground) tryShowForeground(id, 0, waiting = false)
-            val started = System.currentTimeMillis()
-            val frameCount = withContext(Dispatchers.Default) { analyze(dao, session, inForeground) }
+            val frameCount = withContext(Dispatchers.Default) { analyze(dao, session, inForeground, trace) }
             Log.i(TAG, "Analyzed session $id: $frameCount frames in ${System.currentTimeMillis() - started} ms")
             if (dao.get(id) == null) {
                 // Deleted while we were working: don't leave the features file behind.
@@ -107,36 +115,123 @@ class AnalysisWorker(
                 else featuresFileFor(session.audioPath).delete()
             }
             throw e
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            // Throwable, not Exception: errors such as running out of memory or a native library
+            // that won't load should be explained too, not crash the job and leave it "running".
             if (isStopped) {
                 withContext(NonCancellable) { setStateQuietly(dao, id, AnalysisState.PENDING) }
             } else {
-                Log.e(TAG, "Analysis of session $id failed", e)
-                withContext(NonCancellable) { setStateQuietly(dao, id, AnalysisState.FAILED) }
+                Log.e(TAG, "Analysis of session $id failed while ${trace.stage.label}", e)
+                withContext(NonCancellable) { recordFailure(dao, session, e, trace, started, inForeground) }
             }
             Result.failure()
         }
     }
 
+    /**
+     * Marks the session FAILED with why: a short reason for the session screen and a full report
+     * (what it was doing, how far it got, the phone, the stack trace and recent log) to share.
+     */
+    private suspend fun recordFailure(
+        dao: SessionDao,
+        session: Session,
+        error: Throwable?,
+        trace: AnalysisTrace,
+        startedMs: Long,
+        inForeground: Boolean,
+    ) {
+        try {
+            val failure = withContext(Dispatchers.IO) {
+                val audio = File(session.audioPath)
+                AnalysisFailure(
+                    error = error,
+                    stage = trace.stage,
+                    reachedMs = trace.reachedMs,
+                    sessionId = session.id,
+                    sessionStartedAt = session.startedAt,
+                    sessionDurationMs = session.durationMs,
+                    sessionSource = session.audioSource,
+                    audioName = audio.name,
+                    audioExists = audio.isFile,
+                    audioBytes = if (audio.isFile) audio.length() else 0L,
+                    savedAudioBytes = session.sizeBytes,
+                    freeBytes = audio.parentFile?.usableSpace,
+                    frames = trace.frames,
+                    mime = trace.mime,
+                    sampleRate = trace.sampleRate,
+                    channels = trace.channels,
+                    containerDurationUs = trace.containerDurationUs,
+                    elapsedMs = System.currentTimeMillis() - startedMs,
+                    inForeground = inForeground,
+                    attempt = runAttemptCount + 1,
+                    appVersion = appVersion(),
+                    device = "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} " +
+                        "(SDK ${Build.VERSION.SDK_INT})",
+                    failedAt = System.currentTimeMillis(),
+                    log = recentLog(),
+                )
+            }
+            dao.setFailed(session.id, failure.reason, failure.report)
+        } catch (e: Throwable) {
+            Log.w(TAG, "Couldn't record why session ${session.id} failed", e)
+            setStateQuietly(dao, session.id, AnalysisState.FAILED)
+        }
+    }
+
+    private fun appVersion(): String =
+        try {
+            val info = applicationContext.packageManager.getPackageInfo(applicationContext.packageName, 0)
+            "${info.versionName} (build ${info.longVersionCode})"
+        } catch (e: Exception) {
+            "unknown"
+        }
+
+    /** The last lines this process logged (ours and the media framework's), or null. */
+    private fun recentLog(): String? =
+        try {
+            val process = ProcessBuilder(
+                "logcat", "-d", "-v", "time", "-t", LOG_LINES.toString(), "--pid=${Process.myPid()}",
+            ).redirectErrorStream(true).start()
+            val text = process.inputStream.bufferedReader().use { it.readText() }
+            if (!process.waitFor(2, TimeUnit.SECONDS)) process.destroy()
+            text.takeLast(MAX_LOG_CHARS).ifBlank { null }
+        } catch (e: Exception) {
+            Log.w(TAG, "Couldn't read the log", e)
+            null
+        }
+
     /** Decodes, classifies and saves features. Returns the number of frames written. */
-    private suspend fun analyze(dao: SessionDao, session: Session, inForeground: Boolean): Int {
+    private suspend fun analyze(
+        dao: SessionDao,
+        session: Session,
+        inForeground: Boolean,
+        trace: AnalysisTrace,
+    ): Int {
         val frames = ArrayList<FrameFeatures>((session.durationMs / AnalysisConstants.FRAME_MS).toInt() + 2)
 
+        trace.stage = AnalysisStage.LOAD_MODEL
         YamnetClassifier(applicationContext).use { classifier ->
+            trace.stage = AnalysisStage.OPEN_AUDIO
             AudioDecoder.open(File(session.audioPath)).use { decoder ->
+                trace.mime = decoder.mime
+                trace.containerDurationUs = decoder.durationUs
+                trace.stage = AnalysisStage.DECODE
                 // Made on the first chunk, from the rate the decoder actually produces (which can
                 // differ from the container's): 48 kHz for the app's own recordings, often
                 // 44.1 kHz for imports.
                 var converter: SampleRateConverter? = null
                 var converterRate = 0
                 val windower = FrameWindower { index, window, rmsDb ->
+                    trace.stage = AnalysisStage.CLASSIFY
                     val scores = classifier.classify(window)
+                    trace.stage = AnalysisStage.DECODE
                     frames += FrameFeatures(
                         timeMs = index * AnalysisConstants.FRAME_MS,
                         rmsDb = rmsDb,
                         music = YamnetClasses.music(scores),
                         speech = YamnetClasses.speech(scores),
                     )
+                    trace.frames = frames.size
                 }
 
                 // The decoder callback can't suspend, so it only records where it got to;
@@ -144,6 +239,8 @@ class AnalysisWorker(
                 var positionUs = 0L
                 val onChunk: (ShortArray, Int, Long) -> Unit = { samples, length, chunkUs ->
                     val rate = decoder.sampleRate
+                    trace.sampleRate = rate
+                    trace.channels = decoder.channelCount
                     val convert = converter ?: converterFor(rate).also {
                         converter = it
                         converterRate = rate
@@ -155,6 +252,7 @@ class AnalysisWorker(
                     }
                     windower.push(convert.process(samples, length))
                     positionUs = chunkUs
+                    trace.decodedUs = chunkUs
                 }
 
                 val totalUs = if (session.durationMs > 0) session.durationMs * 1000 else decoder.durationUs
@@ -186,6 +284,7 @@ class AnalysisWorker(
             }
         }
 
+        trace.stage = AnalysisStage.SAVE
         FeatureFile.write(featuresFileFor(session.audioPath), frames)
         setProgress(workDataOf(KEY_PROGRESS to 100))
         return frames.size

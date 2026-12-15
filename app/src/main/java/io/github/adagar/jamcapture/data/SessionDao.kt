@@ -11,6 +11,9 @@ interface SessionDao {
     @Query("SELECT * FROM sessions ORDER BY startedAt DESC")
     fun observeAll(): Flow<List<Session>>
 
+    @Query("SELECT * FROM sessions ORDER BY startedAt")
+    suspend fun all(): List<Session>
+
     @Query("SELECT * FROM sessions WHERE id = :id")
     fun observe(id: Long): Flow<Session?>
 
@@ -37,8 +40,19 @@ interface SessionDao {
     @Query("SELECT * FROM sessions WHERE analysisState IN (:states) ORDER BY startedAt")
     suspend fun withAnalysisState(states: List<String>): List<Session>
 
-    @Query("UPDATE sessions SET analysisState = :state WHERE id = :id")
+    /** Sets the state and clears any failure reason (use [setFailed] to record a failure). */
+    @Query(
+        "UPDATE sessions SET analysisState = :state, analysisError = NULL, analysisErrorDetail = NULL " +
+            "WHERE id = :id",
+    )
     suspend fun setAnalysisState(id: Long, state: String)
+
+    /** Marks analysis FAILED, with a short [reason] to show and a [detail] report to share. */
+    @Query(
+        "UPDATE sessions SET analysisState = '${AnalysisState.FAILED}', analysisError = :reason, " +
+            "analysisErrorDetail = :detail WHERE id = :id",
+    )
+    suspend fun setFailed(id: Long, reason: String, detail: String?)
 
     @Insert
     suspend fun insert(session: Session): Long

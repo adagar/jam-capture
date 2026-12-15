@@ -132,6 +132,16 @@ object AppIcons {
         stroked("Jam.Collapse") { moveTo(6f, 15f); lineTo(12f, 9f); lineTo(18f, 15f) }
     }
 
+    /** A page with lines of text: save the app's logs (a temporary diagnostics key). */
+    val Logs: ImageVector by lazy {
+        stroked("Jam.Logs") {
+            moveTo(5f, 3f); lineTo(19f, 3f); lineTo(19f, 21f); lineTo(5f, 21f); close()
+            moveTo(9f, 8f); lineTo(15f, 8f)
+            moveTo(9f, 12f); lineTo(15f, 12f)
+            moveTo(9f, 16f); lineTo(13f, 16f)
+        }
+    }
+
     /** A circle with its left half filled: the theme key. */
     val Theme: ImageVector by lazy {
         builder("Jam.Theme")

@@ -16,6 +16,10 @@ data class Session(
     /** Which microphone mode was used, e.g. "Unprocessed" or "Standard"; "Recovered" or "Imported" otherwise. */
     val audioSource: String,
     val analysisState: String = AnalysisState.PENDING,
+    /** Why analysis failed, in a sentence or two; set only while [analysisState] is FAILED. */
+    val analysisError: String? = null,
+    /** The full failure report (versions, stage, stack trace, log), for sharing; null with [analysisError]. */
+    val analysisErrorDetail: String? = null,
 )
 
 object AnalysisState {

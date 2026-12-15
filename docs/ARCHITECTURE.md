@@ -35,7 +35,7 @@ When a recording is saved (and at app start, for any session still waiting), a W
 3. Reduces YAMNet's 521 class scores to two numbers (`YamnetClasses`): **music** is the highest score among Music, every instrument and genre class, and singing; **speech** is the highest among talking-type classes (speech, conversation, chatter, laughter…). Bells and tuning forks are left out of music so tuning doesn't count as playing.
 4. Saves the frames to `session-<startedAt>.features` (or `import-<startedAt>-<importedAt>.features`) next to the audio (`FeatureFile`, binary, written atomically).
 
-Sensitivity changes reuse that file, so they're instant and never re-analyze the audio. A session's `analysisState` (pending, running, done, failed) is stored in the database; failed sessions are retried from the session screen rather than automatically.
+Sensitivity changes reuse that file, so they're instant and never re-analyze the audio. A session's `analysisState` (pending, running, done, failed) is stored in the database; failed sessions are retried from the session screen rather than automatically. A failure stores why with the session (`analysisError`, a sentence for the screen, and `analysisErrorDetail`, a report with the stage, how far it got, the phone, the stack trace and the process's recent log), built by `AnalysisFailure`. For now (temporary diagnostics) `LogRecorder` runs `logcat` beside the app to keep its log in rolling files under `files/logs/`, and `DiagnosticsExporter` zips those, the failure reports and a session summary into Downloads/Jam Capture for review.
 
 The pure-Kotlin parts (`Decimator`, `FrameWindower`, `FeatureFile`, `Segmenter`) live in `analysis-core/`, a separate Gradle build with its own tests that runs without the Android SDK:
 

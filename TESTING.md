@@ -4,6 +4,22 @@ Each build of `main` is published as a GitHub release, and its notes include the
 
 App Info on the phone shows the build as `0.1.<build number>`.
 
+## When finding songs fails
+
+- A session that couldn't be analyzed now says **why** under `COULDN'T ANALYZE`, for example `Reading the recording failed at 41:20 of 58:03. The file may be damaged from there on.`, with the error itself in small grey text under it.
+- Sessions that failed **before this build** say `No reason was saved for this failure. Try again to find out why.` Press **TRY AGAIN**: if it fails again, this time it says why.
+
+### Saving logs (temporary)
+- The app now keeps its own log in a file all the time (a few MB at most), so it's still there when you get home, hours after something went wrong.
+- On **Sessions** there's a new key at the top that looks like a **page with lines** ("Save logs" on long press). On a failed session there's also a **SAVE LOGS** key next to TRY AGAIN.
+- Either one says `SAVING LOGS`, then `SAVED TO DOWNLOADS / JAM CAPTURE`, and opens the share sheet. The file is `jam-capture-logs-<date>-<time>.zip`, in **Downloads › Jam Capture** in the Files app. Send it to yourself (Drive, email, Quick Share) or attach it to a GitHub issue.
+- Inside: a summary of every session and its state, the full report of each failed session, the saved log, and whatever's left in the phone's own log. It has nothing from other apps and no audio.
+
+### Worth checking
+- Record a short session, wait for it to finish, then save logs: the zip opens on a computer, and `logs/app.log` has lines from when you recorded it.
+- Saving logs while a session is being analyzed doesn't stop the analysis.
+- Logs from before you installed this build aren't in it (the app only starts keeping them now).
+
 ## Sharing a song
 
 - The strip under the pads (with `SONG 03` and its times) has a new **share key** on the right. Press it to send **that song as an audio file**: it says `CUTTING SONG 03` for a moment, then the share sheet opens, so you can send it by Messages, WhatsApp, email, Drive or anything else that takes audio. Long-press the key to see its name.

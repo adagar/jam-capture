@@ -4,6 +4,7 @@ import android.app.Application
 import android.util.Log
 import io.github.adagar.jamcapture.analysis.AnalysisScheduler
 import io.github.adagar.jamcapture.data.SessionImporter
+import io.github.adagar.jamcapture.diagnostics.LogRecorder
 import io.github.adagar.jamcapture.data.SessionStore
 import io.github.adagar.jamcapture.recording.RecorderState
 import io.github.adagar.jamcapture.recording.RecorderStatus
@@ -20,6 +21,13 @@ class JamCaptureApplication : Application() {
         // A new process means no recording is running in it, so any leftover
         // in-progress file came from a recording that was cut off. Save it.
         appScope.launch {
+            // Temporary diagnostics: keep the log in a file so it's still there when a failure
+            // is reviewed hours later.
+            LogRecorder.start(this@JamCaptureApplication)
+            val version = runCatching {
+                packageManager.getPackageInfo(packageName, 0).longVersionCode
+            }.getOrDefault(0L)
+            Log.i("JamCapture", "Process started (build $version)")
             // An import cut off by the process dying leaves a half-copied file; the rest of
             // that import just didn't happen (importing again skips what made it).
             runCatching { SessionImporter.cleanUpLeftovers(this@JamCaptureApplication) }
